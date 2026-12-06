@@ -1,18 +1,9 @@
-# dependencies
-node_modules/
-
-# next.js build
+﻿node_modules/
 .next/
 out/
-
-# env secrets
 .env*
 !.env.example
-
-# logs
 *.log
 npm-debug.log*
-
-# OS
 .DS_Store
 .vercel

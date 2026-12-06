@@ -70,15 +70,7 @@ export default function LoginPage() {
               {loading ? "Signing in…" : "Sign In"}
             </button>
           </form>
-          <details className="mt-4 text-center">
-            <summary className="cursor-pointer text-[11px] font-bold text-[#155eef]">Demo accounts</summary>
-            <div className="mt-2 space-y-1 rounded-xl bg-slate-50 p-3 text-left text-[11px] text-slate-600">
-              <p><b>admin</b> / Admin123 — Super Admin</p>
-              <p><b>director1</b> / Director123 — Co-Director</p>
-              <p><b>operations</b> / Operations123 — Operations</p>
-              <p><b>samuel.otieno</b> / Investor123 — Investor</p>
-            </div>
-          </details>
+          
         </div>
 
         <p className="mt-5 text-center text-[11px] font-semibold text-[#5f83c7]">Secure fleet management system</p>

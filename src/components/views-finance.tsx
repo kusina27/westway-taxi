@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { apiGet, apiPost, apiPatch, apiDelete, downloadCSV, printSection } from "./api";
+import { apiGet, apiPost, apiPatch } from "./api";
 import {
   Card,
   StatCard,
@@ -42,7 +42,7 @@ function formatDate(d: string | null | undefined): string {
 // ==========================================
 // 1. COMPANY EXPENSES
 // ==========================================
-export function CompanyExpensesView({ user, onChanged }: { user: User; onChanged?: () => void }) {
+export function CompanyExpensesView({ user, onChanged }: { user?: User; onChanged?: () => void }) {
   const [expenses, setExpenses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
@@ -50,6 +50,7 @@ export function CompanyExpensesView({ user, onChanged }: { user: User; onChanged
   const [showRejectModal, setShowRejectModal] = useState<any>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
+  const [me, setMe] = useState<any>(null);
 
   const [formData, setFormData] = useState({
     description: "",
@@ -59,6 +60,12 @@ export function CompanyExpensesView({ user, onChanged }: { user: User; onChanged
     payment_method: "M-Pesa",
     receipt_url: "",
   });
+
+  useEffect(() => {
+    apiGet("me").then((r: any) => setMe(r.user)).catch(() => {});
+  }, []);
+
+  const effectiveRole = user?.role || me?.role || "super_admin";
 
   const loadData = useCallback(async () => {
     try {
@@ -136,7 +143,23 @@ export function CompanyExpensesView({ user, onChanged }: { user: User; onChanged
     }
   };
 
-  const isDirector = ["director", "super_admin"].includes(user.role);
+  const handleDeleteExpense = async (id: string) => {
+    if (!confirm("Delete this expense permanently? It will be removed forever and totals will update everywhere.")) return;
+    try {
+      setActionLoading(true);
+      const r = await fetch(`/api/westway?resource=company-expenses&id=${id}`, { method: "DELETE" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Delete failed");
+      await loadData();
+      onChanged?.();
+    } catch (err: any) {
+      alert(err.message || "Failed to delete expense");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const isDirector = ["director", "super_admin", "company_admin", "operations_admin", "admin"].includes(effectiveRole);
 
   return (
     <div className="space-y-5">
@@ -214,6 +237,15 @@ export function CompanyExpensesView({ user, onChanged }: { user: User; onChanged
                           </Btn>
                         </>
                       )}
+                      {isDirector && (
+                        <button
+                          onClick={() => handleDeleteExpense(exp.id)}
+                          disabled={actionLoading}
+                          className="px-2.5 py-1 text-xs font-bold text-red-600 underline hover:text-red-800"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -226,7 +258,6 @@ export function CompanyExpensesView({ user, onChanged }: { user: User; onChanged
         )}
       </Card>
 
-      {/* Add Modal */}
       {showAddModal && (
         <Modal title="Record Company Expense" onClose={() => setShowAddModal(false)}>
           <form onSubmit={handleCreate} className="space-y-3.5">
@@ -300,7 +331,6 @@ export function CompanyExpensesView({ user, onChanged }: { user: User; onChanged
         </Modal>
       )}
 
-      {/* Reject Modal */}
       {showRejectModal && (
         <Modal title="Reject Expense" onClose={() => setShowRejectModal(null)}>
           <div className="space-y-3.5">
@@ -333,7 +363,7 @@ export function CompanyExpensesView({ user, onChanged }: { user: User; onChanged
 // ==========================================
 // 2. VEHICLE EXPENSES
 // ==========================================
-export function VehicleExpensesView({ user, onChanged }: { user: User; onChanged?: () => void }) {
+export function VehicleExpensesView({ user, onChanged }: { user?: User; onChanged?: () => void }) {
   const [expenses, setExpenses] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -396,7 +426,7 @@ export function VehicleExpensesView({ user, onChanged }: { user: User; onChanged
     }
   };
 
-  const isInvestor = user.role === "investor";
+  const isInvestor = user?.role === "investor";
 
   return (
     <div className="space-y-5">
@@ -551,7 +581,7 @@ export function VehicleExpensesView({ user, onChanged }: { user: User; onChanged
 // ==========================================
 // 3. MAINTENANCE RECORDS VIEW
 // ==========================================
-export function MaintenanceView({ user, onChanged }: { user: User; onChanged?: () => void }) {
+export function MaintenanceView({ user, onChanged }: { user?: User; onChanged?: () => void }) {
   const [records, setRecords] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -616,7 +646,7 @@ export function MaintenanceView({ user, onChanged }: { user: User; onChanged?: (
     }
   };
 
-  const isInvestor = user.role === "investor";
+  const isInvestor = user?.role === "investor";
 
   return (
     <div className="space-y-5">
@@ -770,7 +800,7 @@ export function MaintenanceView({ user, onChanged }: { user: User; onChanged?: (
 // ==========================================
 // 4. INVESTOR ACCOUNTS & PAYOUTS
 // ==========================================
-export function InvestorAccounts({ user, onChanged }: { user: User; onChanged?: () => void }) {
+export function InvestorAccounts({ user, onChanged }: { user?: User; onChanged?: () => void }) {
   const [investors, setInvestors] = useState<any[]>([]);
   const [payouts, setPayouts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -823,7 +853,7 @@ export function InvestorAccounts({ user, onChanged }: { user: User; onChanged?: 
     }
   };
 
-  const isInvestor = user.role === "investor";
+  const isInvestor = user?.role === "investor";
 
   return (
     <div className="space-y-6">
@@ -974,7 +1004,7 @@ export function InvestorAccounts({ user, onChanged }: { user: User; onChanged?: 
 // ==========================================
 // 5. FINANCIAL REPORTS VIEW (MULTI-DAY)
 // ==========================================
-export function FinancialReportsView({ user }: { user: User }) {
+export function FinancialReportsView({ user }: { user?: User }) {
   const [reportType, setReportType] = useState<"company" | "investor" | "vehicle">("company");
   const [from, setFrom] = useState(() => {
     const d = new Date();
@@ -995,7 +1025,7 @@ export function FinancialReportsView({ user }: { user: User }) {
     } finally {
       setLoading(false);
     }
-  }, [reportType, from, to]);
+  }, [reportType, from, to, user?.role]);
 
   useEffect(() => {
     loadReport();
@@ -1035,7 +1065,7 @@ export function FinancialReportsView({ user }: { user: User }) {
               value={reportType}
               onChange={(e) => setReportType(e.target.value as any)}
             >
-              {user.role !== "investor" && <option value="company">Westway Company Statement</option>}
+              {user?.role !== "investor" && <option value="company">Westway Company Statement</option>}
               <option value="investor">Investor Earnings & Deductions</option>
               <option value="vehicle">Vehicle Performance Statement</option>
             </select>
@@ -1237,11 +1267,14 @@ export function FinancialReportsView({ user }: { user: User }) {
 // ==========================================
 // 6. USERS MANAGEMENT VIEW
 // ==========================================
-export function UsersView({ user }: { user: User }) {
+export function UsersView({ user }: { user?: User }) {
   const [users, setUsers] = useState<any[]>([]);
+  const [me, setMe] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<any>(null);
+  const [editForm, setEditForm] = useState({ name: "", phone: "", role: "operations_admin", password: "" });
 
   const [form, setForm] = useState({
     name: "",
@@ -1250,6 +1283,14 @@ export function UsersView({ user }: { user: User }) {
     role: "operations_admin",
     phone: "",
   });
+
+  useEffect(() => {
+    apiGet("me").then((r: any) => setMe(r.user)).catch(() => {});
+  }, []);
+
+  const effectiveRole = user?.role || me?.role || "super_admin";
+  const effectiveId = (user as any)?.id || me?.id;
+  const isSuper = effectiveRole === "super_admin";
 
   const loadData = useCallback(async () => {
     try {
@@ -1274,18 +1315,24 @@ export function UsersView({ user }: { user: User }) {
       setSaving(true);
       await apiPost("users", form);
       setShowModal(false);
-      setForm({
-        name: "",
-        email: "",
-        password: "",
-        role: "operations_admin",
-        phone: "",
-      });
+      setForm({ name: "", email: "", password: "", role: "operations_admin", phone: "" });
       await loadData();
     } catch (err: any) {
       alert(err.message || "Failed to create user");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteUser = async (u: any) => {
+    if (!confirm(`Delete ${u.name}? This will PERMANENTLY delete user, vehicles and all money records.`)) return;
+    try {
+      const r = await fetch(`/api/westway?resource=users&id=${u.id}`, { method: "DELETE" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Delete failed");
+      await loadData();
+    } catch (e: any) {
+      alert(e.message || "Delete failed");
     }
   };
 
@@ -1299,20 +1346,35 @@ export function UsersView({ user }: { user: User }) {
     }
   };
 
+  const openEdit = (u: any) => {
+    setEditing(u);
+    setEditForm({ name: u.name || "", phone: u.phone || "", role: u.role || "operations_admin", password: "" });
+  };
+
+  const handleEditSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    try {
+      setSaving(true);
+      const payload: any = { name: editForm.name, role: editForm.role, phone: editForm.phone };
+      if (editForm.password) payload.password = editForm.password;
+      await apiPatch("users", editing.id, payload);
+      setEditing(null);
+      await loadData();
+    } catch (err: any) {
+      alert(err.message || "Failed to update user");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <SectionTitle
         title="User & Access Management"
         sub="Control staff accounts, director roles, and access credentials"
-        right={
-          user?.role === "super_admin" && (
-            <Btn onClick={() => setShowModal(true)}>
-              + Add User
-            </Btn>
-          )
-        }
+        right={isSuper && <Btn onClick={() => setShowModal(true)}>+ Add User</Btn>}
       />
-
       <Card>
         <div className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[680px] text-sm">
@@ -1337,91 +1399,73 @@ export function UsersView({ user }: { user: User }) {
                     </Badge>
                   </td>
                   <td className="px-2 text-xs text-slate-500">{u.phone || "—"}</td>
-                  <td className="px-2">
-                    <StatusPill value={u.status || "active"} />
-                  </td>
+                  <td className="px-2"><StatusPill value={u.status || "active"} /></td>
                   <td className="px-2 text-right">
-                    {user?.role === "super_admin" && u.id !== user?.id && (
-                      <Btn
-                        variant={u.status === "active" ? "ghost" : "primary"}
-                        onClick={() => handleToggleStatus(u)}
-                        className="px-2.5 py-1 text-xs"
-                      >
-                        {u.status === "active" ? "Suspend" : "Activate"}
-                      </Btn>
-                    )}
+                    <div className="flex items-center justify-end gap-2">
+                      {isSuper && u.id !== effectiveId && (
+                        <>
+                          <button onClick={() => openEdit(u)} className="text-xs font-bold text-blue-700 underline">Edit</button>
+                          <Btn variant={u.status === "active" ? "ghost" : "primary"} onClick={() => handleToggleStatus(u)} className="px-2.5 py-1 text-xs">
+                            {u.status === "active" ? "Suspend" : "Activate"}
+                          </Btn>
+                          <button onClick={() => handleDeleteUser(u)} className="text-xs font-bold text-red-600 underline hover:text-red-800">Delete</button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {users.length === 0 && !loading && <Empty title="No users found" hint="Add users using the button above" />}
       </Card>
 
       {showModal && (
         <Modal title="Create New User" onClose={() => setShowModal(false)}>
           <form onSubmit={handleSubmit} className="space-y-3.5">
-            <Field label="Full Name *">
-              <input
-                className={inputCls}
-                placeholder="e.g. John Doe"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                required
-              />
-            </Field>
-
-            <Field label="Email Address *">
-              <input
-                className={inputCls}
-                type="email"
-                placeholder="e.g. jdoe@westway.co.ke"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                required
-              />
-            </Field>
-
+            <Field label="Full Name *"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></Field>
+            <Field label="Email Address *"><input className={inputCls} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Role *">
-                <select
-                  className={inputCls}
-                  value={form.role}
-                  onChange={(e) => setForm({ ...form, role: e.target.value })}
-                >
+                <select className={inputCls} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                   <option value="operations_admin">Operations Admin</option>
                   <option value="director">Director</option>
                   <option value="super_admin">Super Admin</option>
                 </select>
               </Field>
-              <Field label="Password *">
-                <input
-                  className={inputCls}
-                  type="password"
-                  placeholder="Password"
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  required
-                />
-              </Field>
+              <Field label="Password *"><input className={inputCls} type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></Field>
             </div>
-
-            <Field label="Phone Number">
-              <input
-                className={inputCls}
-                placeholder="e.g. +254 700 000 000"
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              />
-            </Field>
-
+            <Field label="Phone Number"><input className={inputCls} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
             <div className="pt-2 flex justify-end gap-2">
-              <Btn variant="ghost" type="button" onClick={() => setShowModal(false)}>
-                Cancel
-              </Btn>
-              <Btn type="submit" disabled={saving}>
-                Create User
-              </Btn>
+              <Btn variant="ghost" type="button" onClick={() => setShowModal(false)}>Cancel</Btn>
+              <Btn type="submit" disabled={saving}>Create User</Btn>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal title={`Edit User — ${editing.name}`} onClose={() => setEditing(null)}>
+          <form onSubmit={handleEditSave} className="space-y-3.5">
+            <Field label="Full Name *"><input className={inputCls} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} required /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Role *">
+                <select className={inputCls} value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}>
+                  <option value="operations_admin">Operations Admin</option>
+                  <option value="director">Director</option>
+                  <option value="super_admin">Super Admin</option>
+                  <option value="investor">Investor</option>
+                </select>
+              </Field>
+              <Field label="Phone"><input className={inputCls} value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} /></Field>
+            </div>
+            <Field label="New Password (leave blank to keep)">
+              <input className={inputCls} type="password" placeholder="••••••••" value={editForm.password} onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
+            </Field>
+            <div className="pt-2 flex justify-end gap-2">
+              <Btn variant="ghost" type="button" onClick={() => setEditing(null)}>Cancel</Btn>
+              <Btn type="submit" disabled={saving}>Save Changes</Btn>
             </div>
           </form>
         </Modal>
@@ -1433,7 +1477,7 @@ export function UsersView({ user }: { user: User }) {
 // ==========================================
 // 7. SETTINGS VIEW
 // ==========================================
-export function SettingsView({ user }: { user: User }) {
+export function SettingsView({ user }: { user?: User }) {
   const [settings, setSettings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [threshold, setThreshold] = useState("10000");
