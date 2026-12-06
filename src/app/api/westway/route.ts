@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { pool } from "@/db";
 import { signToken, verifyToken, type SessionUser } from "@/lib/auth";
-
 export const dynamic = "force-dynamic";
-
 function getSessionFromReq(req: NextRequest): SessionUser | null {
   const token = req.cookies.get("westway_session")?.value;
   if (!token) return null;
@@ -14,7 +12,6 @@ function getSessionFromReq(req: NextRequest): SessionUser | null {
     return null;
   }
 }
-
 async function audit(actor: SessionUser | null, action: string, entity: string, entityId: string, details: unknown) {
   try {
     await pool.query(
@@ -23,7 +20,6 @@ async function audit(actor: SessionUser | null, action: string, entity: string, 
     );
   } catch {}
 }
-
 async function notify(userId: string | null, investorId: string | null, title: string, message: string, type = "info") {
   try {
     await pool.query(`INSERT INTO notifications (user_id, investor_id, title, message, type) VALUES ($1,$2,$3,$4,$5)`, [
@@ -31,7 +27,6 @@ async function notify(userId: string | null, investorId: string | null, title: s
     ]);
   } catch {}
 }
-
 async function getSetting(key: string, fallback: string): Promise<string> {
   try {
     const r = await pool.query(`SELECT value FROM settings WHERE key=$1`, [key]);
@@ -39,11 +34,22 @@ async function getSetting(key: string, fallback: string): Promise<string> {
   } catch {}
   return fallback;
 }
-
 function ref(prefix: string) {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 900 + 100)}`;
 }
-
+function normTime(v: unknown, fallback = "06:00"): string {
+  try {
+    let s = String(v ?? fallback).trim().slice(0, 5);
+    if (!/^\d{1,2}:\d{2}$/.test(s)) return fallback;
+    const parts = s.split(":");
+    const h = Number(parts[0]);
+    const m = Number(parts[1]);
+    if (isNaN(h) || isNaN(m)) return fallback;
+    const hh = String(Math.min(23, Math.max(0, h))).padStart(2, "0");
+    const mm = String(Math.min(59, Math.max(0, m))).padStart(2, "0");
+    return `${hh}:${mm}`;
+  } catch { return fallback; }
+}
 // ---------- AUTH ----------
 async function handleLogin(req: NextRequest) {
   const body = await req.json();
@@ -66,7 +72,6 @@ async function handleLogin(req: NextRequest) {
   res.cookies.set("westway_session", token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 7 });
   return res;
 }
-
 // ---------- OVERVIEW ----------
 async function handleOverview(session: SessionUser) {
   const isInvestor = session.role === "investor";
@@ -193,7 +198,6 @@ async function handleOverview(session: SessionUser) {
     trend, perVehicle, balances, recentHires, pendingExpenses, reminders,
   });
 }
-
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const resource = url.searchParams.get("resource") || "";
@@ -406,7 +410,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
-
 export async function POST(req: NextRequest) {
   const url = new URL(req.url);
   const resource = url.searchParams.get("resource") || "";
@@ -450,37 +453,73 @@ export async function POST(req: NextRequest) {
     }
     if (resource === "hires") {
       if (isInvestor) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      const { vehicle_id, hire_date, return_date, days, daily_hire_amount, payment_method, payment_reference, status } = body;
+      const { vehicle_id, hire_date, return_date, hire_time, return_time, days, daily_hire_amount, payment_method, payment_reference, status } = body;
       if (!vehicle_id || !hire_date) return NextResponse.json({ error: "Vehicle and start date required" }, { status: 400 });
       const v = await pool.query(`SELECT * FROM vehicles WHERE id=$1`, [vehicle_id]);
       if (!v.rows.length) return NextResponse.json({ error: "Vehicle not found" }, { status: 404 });
       const veh = v.rows[0];
-      const retDate = return_date || hire_date;
+      const hireDateOnly = String(hire_date).slice(0, 10);
+      const retDateOnly = String(return_date || hire_date).slice(0, 10);
+      const hireTimeVal = normTime(hire_time || "06:00", "06:00");
+      const returnTimeVal = normTime(return_time || hire_time || "06:00", hireTimeVal);
+      let startDT = new Date(`${hireDateOnly}T${hireTimeVal}:00`);
+      let endDT = new Date(`${retDateOnly}T${returnTimeVal}:00`);
+      if (isNaN(startDT.getTime()) || isNaN(endDT.getTime())) {
+        startDT = new Date(hireDateOnly);
+        endDT = new Date(retDateOnly);
+      }
+      if (endDT.getTime() < startDT.getTime()) {
+        return NextResponse.json({ error: "Return date/time must be after pickup date/time" }, { status: 400 });
+      }
       let numDays = Number(days);
       if (!numDays || numDays < 1) {
-        const dStart = new Date(hire_date);
-        const dEnd = new Date(retDate);
-        const diffTime = dEnd.getTime() - dStart.getTime();
-        numDays = Math.max(1, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+        const diffMs = endDT.getTime() - startDT.getTime();
+        if (diffMs <= 0) numDays = 1;
+        else {
+          const hours = diffMs / 3600000;
+          numDays = Math.max(1, Math.ceil(hours / 24 - 0.00001));
+        }
       }
       const totalAmount = Number(daily_hire_amount) || (Number(veh.daily_hire_price) * numDays);
       const commission = 1000 * numDays;
       const earnings = totalAmount - commission;
       if (earnings < 0) return NextResponse.json({ error: `Hire amount must exceed KES ${commission.toLocaleString()} commission (${numDays} day${numDays > 1 ? "s" : ""})` }, { status: 400 });
-      const dup = await pool.query(
-        `SELECT id FROM hires WHERE vehicle_id=$1 AND status='confirmed' AND hire_date <= $3 AND COALESCE(return_date, hire_date) >= $2`,
-        [vehicle_id, hire_date, retDate]
-      );
+      const newStartISO = isNaN(startDT.getTime()) ? new Date().toISOString() : startDT.toISOString();
+      const newEndISO = isNaN(endDT.getTime()) ? newStartISO : endDT.toISOString();
+      let dupRows: any[] = [];
+      try {
+        const dup = await pool.query(
+          `SELECT id FROM hires WHERE vehicle_id=$1 AND status='confirmed' AND COALESCE(hire_end_at, (COALESCE(return_date, hire_date)::text || ' 06:00')::timestamptz) > $2::timestamptz AND COALESCE(hire_start_at, (hire_date::text || ' 06:00')::timestamptz) < $3::timestamptz LIMIT 1`,
+          [vehicle_id, newStartISO, newEndISO]
+        );
+        dupRows = dup.rows;
+      } catch {
+        try {
+          const dup2 = await pool.query(
+            `SELECT id FROM hires WHERE vehicle_id=$1 AND status='confirmed' AND hire_date < $3 AND COALESCE(return_date, hire_date) > $2 LIMIT 1`,
+            [vehicle_id, hireDateOnly, retDateOnly]
+          );
+          dupRows = dup2.rows;
+        } catch { dupRows = []; }
+      }
       const allowDup = body.allow_duplicate === true;
-      if (dup.rows.length && !allowDup) {
-        return NextResponse.json({ error: "DUPLICATE: A confirmed hire already overlaps with this date range for this vehicle. Tick 'allow additional hire' to record anyway.", duplicate: true }, { status: 409 });
+      if (dupRows.length && !allowDup) {
+        return NextResponse.json({ error: "DUPLICATE: This vehicle is already hired out for part of that 24hr period. Tick 'allow additional hire' to record anyway.", duplicate: true }, { status: 409 });
       }
       const st = status || "confirmed";
-      const r = await pool.query(
-        `INSERT INTO hires (vehicle_id, investor_id, hire_date, return_date, days, daily_hire_amount, company_commission, investor_earnings, payment_method, payment_reference, status, recorded_by, recorded_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-        [vehicle_id, veh.investor_id, hire_date, retDate, numDays, totalAmount, commission, earnings, payment_method || "M-Pesa", payment_reference || ref("PAY"), st, session.id, session.name]
-      );
-      const dateLabel = numDays > 1 ? `${hire_date} to ${retDate} (${numDays} days)` : hire_date;
+      let r: any;
+      try {
+        r = await pool.query(
+          `INSERT INTO hires (vehicle_id, investor_id, hire_date, return_date, hire_time, return_time, hire_start_at, hire_end_at, days, daily_hire_amount, company_commission, investor_earnings, payment_method, payment_reference, status, recorded_by, recorded_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+          [vehicle_id, veh.investor_id, hireDateOnly, retDateOnly, hireTimeVal, returnTimeVal, newStartISO, newEndISO, numDays, totalAmount, commission, earnings, payment_method || "M-Pesa", payment_reference || ref("PAY"), st, session.id, session.name]
+        );
+      } catch {
+        r = await pool.query(
+          `INSERT INTO hires (vehicle_id, investor_id, hire_date, return_date, days, daily_hire_amount, company_commission, investor_earnings, payment_method, payment_reference, status, recorded_by, recorded_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+          [vehicle_id, veh.investor_id, hireDateOnly, retDateOnly, numDays, totalAmount, commission, earnings, payment_method || "M-Pesa", payment_reference || ref("PAY"), st, session.id, session.name]
+        );
+      }
+      const dateLabel = `${hireDateOnly} ${hireTimeVal} to ${retDateOnly} ${returnTimeVal} (${numDays} day${numDays > 1 ? "s" : ""})`;
       if (st === "confirmed") {
         await pool.query(
           `INSERT INTO ledger_entries (entry_type, reference, vehicle_id, investor_id, amount, direction, account, description, created_by, created_by_name) VALUES ('hire_company_commission',$1,$2,$3,$4,'credit','company',$5,$6,$7)`,
@@ -491,7 +530,7 @@ export async function POST(req: NextRequest) {
           [r.rows[0].payment_reference || r.rows[0].id, vehicle_id, veh.investor_id, earnings, `investor:${veh.investor_id}`, `Earnings ${veh.registration_number} ${dateLabel}`, session.id, session.name]
         );
       }
-      await audit(session, "RECORD_HIRE", "hires", r.rows[0].id, { vehicle: veh.registration_number, hire_date, return_date: retDate, days: numDays, amount: totalAmount });
+      await audit(session, "RECORD_HIRE", "hires", r.rows[0].id, { vehicle: veh.registration_number, hire_date: hireDateOnly, return_date: retDateOnly, hire_time: hireTimeVal, return_time: returnTimeVal, days: numDays, amount: totalAmount });
       if (veh.investor_id) {
         const iu = await pool.query(`SELECT id FROM users WHERE investor_id=$1`, [veh.investor_id]);
         await notify(iu.rows[0]?.id || null, veh.investor_id, "Hire revenue credited", `KES ${earnings.toLocaleString()} credited for ${veh.registration_number} (${dateLabel}).`, "credit");
@@ -663,7 +702,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
-
 export async function PATCH(req: NextRequest) {
   const url = new URL(req.url);
   const resource = url.searchParams.get("resource") || "";
@@ -728,7 +766,7 @@ export async function PATCH(req: NextRequest) {
         }
         return NextResponse.json({ ok: true, deleted: true });
       }
-      const fields = ["payment_method", "payment_reference", "status", "hire_date", "return_date", "days", "daily_hire_amount", "company_commission", "investor_earnings"];
+      const fields = ["payment_method", "payment_reference", "status", "hire_date", "return_date", "hire_time", "return_time", "hire_start_at", "hire_end_at", "days", "daily_hire_amount", "company_commission", "investor_earnings"];
       const sets: string[] = [];
       const params: (string | number | null)[] = [];
       for (const f of fields) {
@@ -766,7 +804,6 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Error" }, { status: 500 });
   }
 }
-
 export async function DELETE(req: NextRequest) {
   const url = new URL(req.url);
   const resource = url.searchParams.get("resource") || "";
