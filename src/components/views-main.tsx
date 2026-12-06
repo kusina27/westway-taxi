@@ -39,14 +39,25 @@ export function calcDays24h(hire_date: string, hire_time: string, return_date: s
 }
 
 /* ---------------- DASHBOARD OVERVIEW ---------------- */
-export function DashboardHome({ user, overview, refresh }: { user: User; overview: any; refresh: () => void }) {
+export function DashboardHome({ user, overview, refresh }: any) {
   if (!overview) return <Empty title="Loading dashboard…" />;
   const c = overview.company || {};
   const inv = overview.investor || {};
   const fleet = overview.fleet || {};
-  const isInvestor = user.role === "investor";
+  const safeUser = user || { name: "Admin", role: "super_admin" };
+  const isInvestor = safeUser.role === "investor";
   const HERO = "https://images.pexels.com/photos/31574911/pexels-photo-31574911.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=627&w=1200";
-  const firstName = user?.name ? user.name.split(" ")[0] : "Admin";
+  const firstName = safeUser?.name ? safeUser.name.split(" ")[0] : "Admin";
+
+  const perVehicleList = overview.perVehicle || [];
+  const balancesList = overview.balances || [];
+  const totalHireRevenue = Number(c.revenue ?? c.totalRevenue ?? 0) || perVehicleList.reduce((a: number, v: any) => a + Number(v.revenue || 0), 0);
+  const companyCommission = Number(c.commission || 0);
+  const companyExpenses = Number(c.expenses ?? c.totalExpenses ?? 0);
+  const vehicleExpensesTotal = balancesList.reduce((a: number, b: any) => a + Number(b.expenses ?? b.total_expenses ?? 0), 0);
+  const companyNet = companyCommission - companyExpenses;
+  const combinedNet = totalHireRevenue - companyExpenses - vehicleExpensesTotal;
+
   return (
     <div className="space-y-5">
       <div className="west-gradient relative overflow-hidden rounded-2xl p-6 text-white card-shadow-lg md:p-8">
@@ -57,7 +68,7 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
             <h2 className="mt-1 text-2xl font-black md:text-3xl">Karibu, {firstName}</h2>
             <p className="mt-1 text-sm text-blue-100">{isInvestor ? "Your vehicles, earnings and statements — live." : "Fleet revenue, approvals and investor liabilities at a glance."}</p>
           </div>
-          <button onClick={refresh} className="rounded-xl bg-white/15 px-4 py-2.5 text-sm font-bold backdrop-blur hover:bg-white/25">Refresh data</button>
+          <button onClick={() => refresh?.()} className="rounded-xl bg-white/15 px-4 py-2.5 text-sm font-bold backdrop-blur hover:bg-white/25">Refresh data</button>
         </div>
         <div className="relative mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
@@ -65,7 +76,7 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
             ["Active bookings", `${overview.activeBookings || 0} in progress`],
             ["Hire days (all time)", `${(overview.perVehicle || []).reduce((a: number, v: any) => a + Number(v.days || 0), 0)} days`],
             ["Reminders", `${(overview.reminders || []).length} expiring items`],
-          ].map(([a, b]) => (
+          ].map(([a, b]: string[]) => (
             <div key={a} className="rounded-xl bg-white/10 p-3 backdrop-blur">
               <p className="text-[11px] uppercase tracking-wide text-blue-100">{a}</p>
               <p className="text-sm font-extrabold">{b}</p>
@@ -73,6 +84,7 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
           ))}
         </div>
       </div>
+
       {!isInvestor ? (
         <>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -100,6 +112,24 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
           <StatCard label="Paid out" value={kes(Number(inv.payouts || 0))} sub="Lifetime payouts" icon="✔" tone="green" />
         </div>
       )}
+
+      {!isInvestor && (
+        <Card>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-extrabold text-[#0a1f44]">Combined net after all expenses</p>
+            <Badge tone={combinedNet < 0 ? "red" : "green"}>{kes(combinedNet)} net</Badge>
+          </div>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+            <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200"><p className="text-[11px] uppercase text-slate-400">Hire revenue</p><p className="text-sm font-extrabold text-[#0a1f44]">{kes(totalHireRevenue)}</p></div>
+            <div className="rounded-xl bg-blue-50 p-3 ring-1 ring-blue-200"><p className="text-[11px] uppercase text-slate-500">Company share</p><p className="text-sm font-extrabold text-blue-700">{kes(companyCommission)}</p></div>
+            <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200"><p className="text-[11px] uppercase text-slate-500">Company expenses</p><p className="text-sm font-extrabold text-amber-700">-{kes(companyExpenses)}</p></div>
+            <div className="rounded-xl bg-orange-50 p-3 ring-1 ring-orange-200"><p className="text-[11px] uppercase text-slate-500">Vehicle expenses</p><p className="text-sm font-extrabold text-orange-700">-{kes(vehicleExpensesTotal)}</p></div>
+            <div className={`rounded-xl p-3 ring-1 ${combinedNet < 0 ? "bg-rose-600 text-white ring-rose-700" : "bg-[#0a1f44] text-white ring-[#0a1f44]"}`}><p className="text-[11px] uppercase opacity-70">Combined net</p><p className="text-sm font-black">{kes(combinedNet)}</p></div>
+          </div>
+          <p className="mt-2 text-[11px] font-semibold text-slate-500">Company Net = Company commission ({kes(companyCommission)}) - Company expenses ({kes(companyExpenses)}) = {kes(companyNet)} • Combined Net = Hire revenue ({kes(totalHireRevenue)}) - Company expenses ({kes(companyExpenses)}) - Vehicle expenses ({kes(vehicleExpensesTotal)})</p>
+        </Card>
+      )}
+
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <div className="mb-3 flex items-center justify-between">
@@ -155,6 +185,7 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
           </Card>
         </div>
       </div>
+
       {!isInvestor && (
         <Card>
           <div className="mb-3 flex items-center justify-between">
@@ -184,18 +215,19 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
 export const Home = DashboardHome;
 
 /* ---------------- VEHICLES ---------------- */
-export function VehiclesView({ user, onChanged }: { user: User; onChanged: () => void }) {
+export function VehiclesView({ user, onChanged }: any) {
   const [rows, setRows] = useState<any[]>([]);
   const [investors, setInvestors] = useState<any[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [modal, setModal] = useState<null | { mode: "add" | "edit"; row?: any }>(null);
   const [msg, setMsg] = useState("");
-  const canEdit = ["super_admin", "director", "operations_admin"].includes(user.role);
+  const role = user?.role || "super_admin";
+  const canEdit = ["super_admin", "director", "operations_admin"].includes(role);
   const load = async () => {
     try {
       const j = await apiGet("vehicles", showArchived ? { status: "archived" } : {});
       setRows(j.data || []);
-      if (!["investor"].includes(user.role)) {
+      if (role !== "investor") {
         const iv = await apiGet("investors");
         setInvestors(iv.data || []);
       }
@@ -221,7 +253,7 @@ export function VehiclesView({ user, onChanged }: { user: User; onChanged: () =>
       />
       {msg && <p className="mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-200">{msg}</p>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {rows.map((v) => (
+        {rows.map((v: any) => (
           <Card key={v.id} className="overflow-hidden !p-0">
             <div className="relative h-40">
               <img src={v.image_url || CAR} alt="" className="h-full w-full object-cover" />
@@ -238,11 +270,11 @@ export function VehiclesView({ user, onChanged }: { user: User; onChanged: () =>
               {canEdit && (
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Btn variant="outline" className="!px-3 !py-1.5 !text-xs" onClick={() => setModal({ mode: "edit", row: v })}>Edit</Btn>
-                  {(["super_admin", "director"] as string[]).includes(user.role) && v.status !== "archived" && (
-                    <Btn variant="ghost" className="!px-3 !py-1.5 !text-xs" onClick={async () => { if (confirm(`Archive ${v.registration_number}? History is retained.`)) { await apiDelete("vehicles", v.id); setMsg(`${v.registration_number} archived — history retained.`); load(); onChanged(); } }}>Archive</Btn>
+                  {(["super_admin", "director"] as string[]).includes(role) && v.status !== "archived" && (
+                    <Btn variant="ghost" className="!px-3 !py-1.5 !text-xs" onClick={async () => { if (confirm(`Archive ${v.registration_number}? History is retained.`)) { await apiDelete("vehicles", v.id); setMsg(`${v.registration_number} archived — history retained.`); load(); onChanged?.(); } }}>Archive</Btn>
                   )}
                   {v.status !== "archived" && (
-                    <select value={v.status} onChange={async (e) => { await apiPatch("vehicles", v.id, { status: e.target.value }); load(); onChanged(); }} className="rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-bold">
+                    <select value={v.status} onChange={async (e) => { await apiPatch("vehicles", v.id, { status: e.target.value }); load(); onChanged?.(); }} className="rounded-xl border border-slate-200 px-2 py-1.5 text-xs font-bold">
                       <option value="active">ACTIVE</option><option value="parked">PARKED</option><option value="under_service">UNDER SERVICE</option>
                     </select>
                   )}
@@ -253,12 +285,12 @@ export function VehiclesView({ user, onChanged }: { user: User; onChanged: () =>
         ))}
       </div>
       {rows.length === 0 && <Empty title="No vehicles found" hint="Register your first vehicle to start earning." />}
-      {modal && <VehicleForm investors={investors} initial={modal.row} onClose={() => setModal(null)} onSaved={() => { setModal(null); setMsg("Vehicle saved successfully."); load(); onChanged(); }} />}
+      {modal && <VehicleForm investors={investors} initial={modal.row} onClose={() => setModal(null)} onSaved={() => { setModal(null); setMsg("Vehicle saved successfully."); load(); onChanged?.(); }} />}
     </div>
   );
 }
 
-function VehicleForm({ investors, initial, onClose, onSaved }: { investors: any[]; initial?: any; onClose: () => void; onSaved: () => void }) {
+function VehicleForm({ investors, initial, onClose, onSaved }: any) {
   const [f, setF] = useState(() => ({
     registration_number: initial?.registration_number || "",
     make: initial?.make || "Toyota",
@@ -275,7 +307,7 @@ function VehicleForm({ investors, initial, onClose, onSaved }: { investors: any[
     status: initial?.status || "active",
   }));
   const [err, setErr] = useState("");
-  const set = (k: string, v: any) => setF((s) => ({ ...s, [k]: v }));
+  const set = (k: string, v: any) => setF((s: any) => ({ ...s, [k]: v }));
   const save = async (e: any) => {
     e.preventDefault();
     setErr("");
@@ -291,22 +323,22 @@ function VehicleForm({ investors, initial, onClose, onSaved }: { investors: any[
       if (initial) await apiPatch("vehicles", initial.id, payload);
       else await apiPost("vehicles", payload);
       onSaved();
-    } catch (e: any) { setErr(e.message); }
+    } catch (err) { setErr((err as any)?.message || "Failed to save"); }
   };
   return (
     <Modal title={initial ? `Edit ${initial.registration_number}` : "Register new vehicle"} onClose={onClose}>
       <form onSubmit={save} className="grid grid-cols-2 gap-3">
         <Field label="Registration number"><input required className={inputCls} value={f.registration_number} onChange={(e) => set("registration_number", e.target.value.toUpperCase())} placeholder="KDA 123A" /></Field>
         <Field label="Status"><select className={inputCls} value={f.status} onChange={(e) => set("status", e.target.value)}><option value="active">ACTIVE</option><option value="parked">PARKED</option><option value="under_service">UNDER SERVICE</option></select></Field>
-        <Field label="Make"><select className={inputCls} value={f.make} onChange={(e) => set("make", e.target.value)}>{["Toyota", "Nissan", "Mazda", "Subaru", "Honda", "Mitsubishi", "Mercedes", "Volkswagen"].map((m) => <option key={m}>{m}</option>)}</select></Field>
+        <Field label="Make"><select className={inputCls} value={f.make} onChange={(e) => set("make", e.target.value)}>{["Toyota", "Nissan", "Mazda", "Subaru", "Honda", "Mitsubishi", "Mercedes", "Volkswagen"].map((m: string) => <option key={m}>{m}</option>)}</select></Field>
         <Field label="Model"><input required className={inputCls} value={f.model} onChange={(e) => set("model", e.target.value)} placeholder="Corolla Fielder" /></Field>
         <Field label="Year"><input type="number" className={inputCls} value={f.year} onChange={(e) => set("year", e.target.value)} /></Field>
         <Field label="Colour"><input className={inputCls} value={f.colour} onChange={(e) => set("colour", e.target.value)} /></Field>
-        <Field label="Category"><select className={inputCls} value={f.category} onChange={(e) => set("category", e.target.value)}>{["Sedan", "Hatchback", "SUV", "Van", "Station Wagon", "Pickup", "Executive"].map((m) => <option key={m}>{m}</option>)}</select></Field>
+        <Field label="Category"><select className={inputCls} value={f.category} onChange={(e) => set("category", e.target.value)}>{["Sedan", "Hatchback", "SUV", "Van", "Station Wagon", "Pickup", "Executive"].map((m: string) => <option key={m}>{m}</option>)}</select></Field>
         <Field label="Owner / Investor">
           <select className={inputCls} value={f.investor_id} onChange={(e) => set("investor_id", e.target.value)}>
             <option value="">— Unassigned —</option>
-            {investors.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+            {investors.map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}
           </select>
         </Field>
         <Field label="Daily hire price (KES)"><input type="number" min={1001} className={inputCls} value={f.daily_hire_price} onChange={(e) => set("daily_hire_price", e.target.value)} /></Field>
@@ -322,7 +354,7 @@ function VehicleForm({ investors, initial, onClose, onSaved }: { investors: any[
 }
 
 /* ---------------- PERFORMANCE ---------------- */
-export function PerformanceView({ user }: { user: User }) {
+export function PerformanceView({ user }: any) {
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [sel, setSel] = useState("");
   const [detail, setDetail] = useState<any>(null);
@@ -355,7 +387,7 @@ export function PerformanceView({ user }: { user: User }) {
         right={
           vehicles.length > 0 && (
             <select value={sel} onChange={(e) => setSel(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold">
-              {vehicles.map((x) => <option key={x.id} value={x.id}>{x.registration_number} — {x.make} {x.model}</option>)}
+              {vehicles.map((x: any) => <option key={x.id} value={x.id}>{x.registration_number} — {x.make} {x.model}</option>)}
             </select>
           )
         }
@@ -369,7 +401,7 @@ export function PerformanceView({ user }: { user: User }) {
             <StatCard label="Days parked / service" value={`${hires.filter((h: any) => h.status !== "confirmed").length} records`} sub={`${(detail?.maintenance || []).length} maintenance jobs`} tone="slate" icon="⬣" />
           </div>
           <div className="grid gap-4 xl:grid-cols-2">
-            <Card><p className="mb-3 text-sm font-extrabold text-[#0a1f44]">Monthly performance</p><LineTrend points={(detail?.trend || []).map((t: any) => ({ label: (t.m || '').slice(5) || t.m, value: Number(t.revenue || 0) }))} /></Card>
+            <Card><p className="mb-3 text-sm font-extrabold text-[#0a1f44]">Monthly performance</p><LineTrend points={(detail?.trend || []).map((t: any) => ({ label: (t.m || "").slice(5) || t.m, value: Number(t.revenue || 0) }))} /></Card>
             <Card><p className="mb-3 text-sm font-extrabold text-[#0a1f44]">Revenue split</p><BarChart data={[{ label: "Revenue", value: revenue }, { label: "Company", value: commission, color: "linear-gradient(180deg,#0a1f44,#1e3a8a)" }, { label: "Investor", value: earnings, color: "linear-gradient(180deg,#059669,#065f46)" }, { label: "Expenses", value: expenses, color: "linear-gradient(180deg,#f59e0b,#b45309)" }]} /></Card>
           </div>
           <Card>
@@ -406,12 +438,13 @@ export function PerformanceView({ user }: { user: User }) {
 }
 
 /* ---------------- INVESTORS ---------------- */
-export function InvestorsView({ user, onChanged }: { user: User; onChanged: () => void }) {
+export function InvestorsView({ user, onChanged }: any) {
   const [rows, setRows] = useState<any[]>([]);
   const [detail, setDetail] = useState<any>(null);
   const [modal, setModal] = useState(false);
   const [msg, setMsg] = useState("");
-  const canAdd = ["super_admin", "director"].includes(user.role);
+  const role = user?.role || "super_admin";
+  const canAdd = ["super_admin", "director"].includes(role);
   const load = async () => {
     try {
       const j = await apiGet("investors");
@@ -423,14 +456,14 @@ export function InvestorsView({ user, onChanged }: { user: User; onChanged: () =
     try {
       const j = await apiGet("investor-detail", { id });
       setDetail(j);
-    } catch (e: any) { alert(e.message); }
+    } catch (err) { alert((err as any)?.message || "Failed"); }
   };
   return (
     <div>
       <SectionTitle title="Investors" sub="Balances, payment preferences and account statements" right={<>{canAdd && <Btn onClick={() => setModal(true)}>+ Add investor</Btn>}</>} />
       {msg && <p className="mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-200">{msg}</p>}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {rows.map((r) => {
+        {rows.map((r: any) => {
           const bal = Number(r.balance || 0);
           return (
             <Card key={r.id}>
@@ -460,16 +493,16 @@ export function InvestorsView({ user, onChanged }: { user: User; onChanged: () =
         })}
       </div>
       {rows.length === 0 && <Empty title="No investors found" hint="Add your first investor to link vehicles and distribute revenue." />}
-      {modal && <InvestorForm onClose={() => setModal(false)} onSaved={(m) => { setModal(false); setMsg(m); load(); onChanged(); }} />}
+      {modal && <InvestorForm onClose={() => setModal(false)} onSaved={(m: string) => { setModal(false); setMsg(m); load(); onChanged?.(); }} />}
       {detail && <InvestorStatement detail={detail} onClose={() => setDetail(null)} />}
     </div>
   );
 }
 
-function InvestorForm({ onClose, onSaved }: { onClose: () => void; onSaved: (m: string) => void }) {
+function InvestorForm({ onClose, onSaved }: any) {
   const [f, setF] = useState({ name: "", email: "", phone: "", national_id: "", payment_preference: "daily", bank_details: "", mpesa_number: "" });
   const [err, setErr] = useState("");
-  const set = (k: string, v: string) => setF((s) => ({ ...s, [k]: v }));
+  const set = (k: string, v: string) => setF((s: any) => ({ ...s, [k]: v }));
   return (
     <Modal title="Add investor" onClose={onClose}>
       <form onSubmit={async (e) => {
@@ -478,7 +511,7 @@ function InvestorForm({ onClose, onSaved }: { onClose: () => void; onSaved: (m: 
         try {
           const j = await apiPost("investors", f);
           onSaved(`Investor created. Login: ${f.email} / ${j.tempPassword || "Westway123"}`);
-        } catch (e: any) { setErr(e.message); }
+        } catch (err) { setErr((err as any)?.message || "Failed"); }
       }} className="grid grid-cols-2 gap-3">
         <Field label="Full name"><input required className={inputCls} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <Field label="Email (login)"><input required type="email" className={inputCls} value={f.email} onChange={(e) => set("email", e.target.value)} /></Field>
@@ -494,7 +527,7 @@ function InvestorForm({ onClose, onSaved }: { onClose: () => void; onSaved: (m: 
   );
 }
 
-export function InvestorStatement({ detail, onClose }: { detail: any; onClose: () => void }) {
+export function InvestorStatement({ detail, onClose }: any) {
   const inv = detail?.investor || {};
   const s = detail?.sums || {};
   const balance = Number(s.earnings || 0) - Number(s.expenses || 0) - Number(s.payouts || 0);
@@ -507,7 +540,7 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
     })),
     ...(detail?.expenses || []).filter((e: any) => e.status === "confirmed").map((e: any) => ({ date: e.expense_date, desc: `Expense: ${e.description}`, credit: 0, debit: Number(e.amount || 0) })),
     ...(detail?.payouts || []).filter((p: any) => p.status === "confirmed").map((p: any) => ({ date: p.payout_date, desc: `Payout ${p.reference || ""}`, credit: 0, debit: Number(p.amount || 0) })),
-  ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  ].sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)));
   const doPrint = () => {
     const html = `
       <div style="font-family: sans-serif; padding: 24px;">
@@ -519,7 +552,7 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
         <table style="width: 100%; border-collapse: collapse; margin-top: 15px;" border="1" cellpadding="6">
           <thead><tr style="background: #f1f5f9;"><th>Date</th><th>Description</th><th>Credit</th><th>Debit</th></tr></thead>
           <tbody>
-            ${rows.map((r) => `<tr><td>${r.date}</td><td>${r.desc}</td><td>${r.credit ? kes(r.credit) : ""}</td><td>${r.debit ? kes(r.debit) : ""}</td></tr>`).join("")}
+            ${rows.map((r: any) => `<tr><td>${r.date}</td><td>${r.desc}</td><td>${r.credit ? kes(r.credit) : ""}</td><td>${r.debit ? kes(r.debit) : ""}</td></tr>`).join("")}
           </tbody>
         </table>
       </div>
@@ -530,7 +563,7 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
     <Modal wide title={`Account statement — ${inv.name || "Investor"}`} onClose={onClose}>
       <div className="no-print mb-3 flex flex-wrap gap-2">
         <Btn onClick={doPrint}>Download / print PDF</Btn>
-        <Btn variant="ghost" onClick={() => downloadCSV(`statement-${inv.name || "investor"}.csv`, rows.map((r) => ({ date: r.date, description: r.desc, credit: r.credit, debit: r.debit })))}>Export Excel (CSV)</Btn>
+        <Btn variant="ghost" onClick={() => downloadCSV(`statement-${inv.name || "investor"}.csv`, rows.map((r: any) => ({ date: r.date, description: r.desc, credit: r.credit, debit: r.debit })))}>Export Excel (CSV)</Btn>
         <span className="ml-auto"><Money n={balance} className={balance < 0 ? "text-rose-700 text-lg" : "text-emerald-700 text-lg"} /></span>
       </div>
       <div className="grid grid-cols-3 gap-2 text-center text-sm">
@@ -542,7 +575,7 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
         <table className="w-full min-w-[560px] text-sm">
           <thead className="sticky top-0 bg-white"><tr className="text-left text-[11px] uppercase text-slate-400"><th className="py-2">Date</th><th>Description</th><th>Credit</th><th>Debit</th></tr></thead>
           <tbody>
-            {rows.map((r, i) => (
+            {rows.map((r: any, i: number) => (
               <tr key={i} className="border-t border-slate-100">
                 <td className="py-2">{fmtDate(r.date)}</td>
                 <td>{r.desc}</td>
@@ -561,27 +594,29 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
 }
 
 /* ---------------- DAILY HIRES - 24HR ---------------- */
-export function HiresView({ user, onChanged }: { user: User; onChanged: () => void }) {
+export function HiresView({ user, onChanged }: any) {
   const [rows, setRows] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [from, setFrom] = useState(fmtDateInput(new Date(Date.now() - 30 * 864e5)));
   const [to, setTo] = useState(fmtDateInput(new Date()));
   const [modal, setModal] = useState(false);
   const [msg, setMsg] = useState("");
-  const canEdit = ["super_admin", "director", "operations_admin"].includes(user.role);
+  const role = user?.role || "super_admin";
+  const canEdit = ["super_admin", "director", "operations_admin"].includes(role);
   const load = async () => {
     try {
       const j = await apiGet("hires", { from, to });
-      setRows(j.data || []);
+      const all = j.data || [];
+      setRows(all.filter((r: any) => (r.status || "") !== "cancelled"));
       const v = await apiGet("vehicles");
       setVehicles((v.data || []).filter((x: any) => x.status !== "archived"));
     } catch {}
   };
   useEffect(() => { load(); }, [from, to]);
   const totals = useMemo(() => ({
-    revenue: rows.filter((r) => r.status === "confirmed").reduce((a, r) => a + Number(r.daily_hire_amount || 0), 0),
-    commission: rows.filter((r) => r.status === "confirmed").reduce((a, r) => a + Number(r.company_commission || 0), 0),
-    earnings: rows.filter((r) => r.status === "confirmed").reduce((a, r) => a + Number(r.investor_earnings || 0), 0),
+    revenue: rows.filter((r: any) => r.status === "confirmed").reduce((a: number, r: any) => a + Number(r.daily_hire_amount || 0), 0),
+    commission: rows.filter((r: any) => r.status === "confirmed").reduce((a: number, r: any) => a + Number(r.company_commission || 0), 0),
+    earnings: rows.filter((r: any) => r.status === "confirmed").reduce((a: number, r: any) => a + Number(r.investor_earnings || 0), 0),
   }), [rows]);
   return (
     <div>
@@ -618,7 +653,7 @@ export function HiresView({ user, onChanged }: { user: User; onChanged: () => vo
               </tr>
             </thead>
             <tbody>
-              {rows.map((h) => (
+              {rows.map((h: any) => (
                 <tr key={h.id} className="border-t border-slate-100">
                   <td className="px-4 py-2.5">
                     <div className="font-bold text-[#0a1f44]">
@@ -639,8 +674,8 @@ export function HiresView({ user, onChanged }: { user: User; onChanged: () => vo
                   <td><StatusPill value={h.status} /></td>
                   {canEdit && (
                     <td>
-                      {h.status === "confirmed" && (["super_admin", "director"] as string[]).includes(user.role) && (
-                        <button onClick={async () => { if (confirm("Cancel this hire? It will be excluded from revenue.")) { await apiDelete("hires", h.id); load(); onChanged(); } }} className="text-xs font-bold text-rose-600 hover:underline">Cancel</button>
+                      {h.status === "confirmed" && (["super_admin", "director"] as string[]).includes(role) && (
+                        <button onClick={async () => { if (confirm("Cancel this hire? It will be deleted permanently and excluded from revenue.")) { await apiDelete("hires", h.id); load(); onChanged?.(); } }} className="text-xs font-bold text-rose-600 hover:underline">Cancel</button>
                       )}
                     </td>
                   )}
@@ -653,14 +688,14 @@ export function HiresView({ user, onChanged }: { user: User; onChanged: () => vo
           </table>
         </div>
       </Card>
-      {modal && <HireForm vehicles={vehicles} onClose={() => setModal(false)} onSaved={(m) => { setModal(false); setMsg(m); load(); onChanged(); }} />}
+      {modal && <HireForm vehicles={vehicles} onClose={() => setModal(false)} onSaved={(m: string) => { setModal(false); setMsg(m); load(); onChanged?.(); }} />}
     </div>
   );
 }
 
-function HireForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: () => void; onSaved: (m: string) => void }) {
+function HireForm({ vehicles, onClose, onSaved }: any) {
   const [vehicleId, setVehicleId] = useState(vehicles[0]?.id || "");
-  const veh = vehicles.find((v) => v.id === vehicleId);
+  const veh = vehicles.find((v: any) => v.id === vehicleId);
   const [f, setF] = useState({
     hire_date: fmtDateInput(new Date()),
     hire_time: "06:00",
@@ -678,9 +713,9 @@ function HireForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: ()
     }
   }, [vehicles]);
   useEffect(() => {
-    if (veh) setF((s) => ({ ...s, daily_rate: veh.daily_hire_price }));
+    if (veh) setF((s: any) => ({ ...s, daily_rate: veh.daily_hire_price }));
   }, [vehicleId, veh]);
-  const set = (k: string, v: any) => setF((s) => ({ ...s, [k]: v }));
+  const set = (k: string, v: any) => setF((s: any) => ({ ...s, [k]: v }));
   const [err, setErr] = useState("");
   const days = useMemo(() => calcDays24h(f.hire_date, f.hire_time, f.return_date, f.return_time), [f.hire_date, f.hire_time, f.return_date, f.return_time]);
   const dailyRate = Number(f.daily_rate || 0);
@@ -713,12 +748,12 @@ function HireForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: ()
             allow_duplicate: f.allow_duplicate
           });
           onSaved(`Hire recorded (${days} ${days > 1 ? "days" : "day"} 24hr): ${kes(hireTotal)} = ${kes(commission)} company + ${kes(earnings)} investor.`);
-        } catch (e: any) { setErr(e.message); }
+        } catch (err) { setErr((err as any)?.message || "Failed"); }
       }} className="grid grid-cols-2 gap-3">
         <div className="col-span-2">
           <Field label="Vehicle">
             <select className={inputCls} value={vehicleId} onChange={(e) => setVehicleId(e.target.value)}>
-              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration_number} — {v.make} {v.model} ({kes(Number(v.daily_hire_price || 0))}/day)</option>)}
+              {vehicles.map((v: any) => <option key={v.id} value={v.id}>{v.registration_number} — {v.make} {v.model} ({kes(Number(v.daily_hire_price || 0))}/day)</option>)}
             </select>
           </Field>
         </div>
@@ -730,7 +765,7 @@ function HireForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: ()
             value={f.hire_date}
             onChange={(e) => {
               const val = e.target.value;
-              setF((s) => ({ ...s, hire_date: val, return_date: s.return_date < val ? val : s.return_date }));
+              setF((s: any) => ({ ...s, hire_date: val, return_date: s.return_date < val ? val : s.return_date }));
             }}
           />
         </Field>
@@ -777,12 +812,13 @@ function HireForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: ()
 }
 
 /* ---------------- BOOKINGS ---------------- */
-export function BookingsView({ user, onChanged }: { user: User; onChanged: () => void }) {
+export function BookingsView({ user, onChanged }: any) {
   const [rows, setRows] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [modal, setModal] = useState(false);
   const [msg, setMsg] = useState("");
-  const canEdit = ["super_admin", "director", "operations_admin"].includes(user.role);
+  const role = user?.role || "super_admin";
+  const canEdit = ["super_admin", "director", "operations_admin"].includes(role);
   const load = async () => {
     try {
       const j = await apiGet("bookings");
@@ -796,8 +832,8 @@ export function BookingsView({ user, onChanged }: { user: User; onChanged: () =>
     try {
       await apiPatch("bookings", id, patch);
       load();
-      onChanged();
-    } catch (e: any) { alert(e.message); }
+      onChanged?.();
+    } catch (err) { alert((err as any)?.message || "Failed"); }
   };
   return (
     <div>
@@ -818,7 +854,7 @@ export function BookingsView({ user, onChanged }: { user: User; onChanged: () =>
               </tr>
             </thead>
             <tbody>
-              {rows.map((b) => (
+              {rows.map((b: any) => (
                 <tr key={b.id} className="border-t border-slate-100">
                   <td className="px-4 py-2.5 font-bold">{b.customer_name}<span className="block text-xs font-normal text-slate-500">{b.customer_phone}</span></td>
                   <td className="font-bold text-[#0a1f44]">{b.reg}</td>
@@ -843,12 +879,12 @@ export function BookingsView({ user, onChanged }: { user: User; onChanged: () =>
           </table>
         </div>
       </Card>
-      {modal && <BookingForm vehicles={vehicles} onClose={() => setModal(false)} onSaved={() => { setModal(false); setMsg("Booking created."); load(); onChanged(); }} />}
+      {modal && <BookingForm vehicles={vehicles} onClose={() => setModal(false)} onSaved={() => { setModal(false); setMsg("Booking created."); load(); onChanged?.(); }} />}
     </div>
   );
 }
 
-function BookingForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: () => void; onSaved: () => void }) {
+function BookingForm({ vehicles, onClose, onSaved }: any) {
   const [f, setF] = useState({
     vehicle_id: vehicles[0]?.id || "",
     customer_name: "",
@@ -864,7 +900,7 @@ function BookingForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose:
     notes: ""
   });
   const [err, setErr] = useState("");
-  const set = (k: string, v: any) => setF((s) => ({ ...s, [k]: v }));
+  const set = (k: string, v: any) => setF((s: any) => ({ ...s, [k]: v }));
   useEffect(() => {
     if (!f.vehicle_id && vehicles.length > 0) {
       set("vehicle_id", vehicles[0].id);
@@ -879,12 +915,12 @@ function BookingForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose:
         try {
           await apiPost("bookings", { ...f, hire_amount: Number(f.hire_amount) });
           onSaved();
-        } catch (e: any) { setErr(e.message); }
+        } catch (err) { setErr((err as any)?.message || "Failed"); }
       }} className="grid grid-cols-2 gap-3">
         <div className="col-span-2">
           <Field label="Vehicle">
             <select className={inputCls} value={f.vehicle_id} onChange={(e) => set("vehicle_id", e.target.value)}>
-              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.registration_number} — {v.make} {v.model}</option>)}
+              {vehicles.map((v: any) => <option key={v.id} value={v.id}>{v.registration_number} — {v.make} {v.model}</option>)}
             </select>
           </Field>
         </div>
