@@ -246,28 +246,81 @@ export function CompanyExpenses(props: any = {}) {
   );
 }
 
-// ---------- VEHICLE EXPENSES ----------
+// ---------- VEHICLE EXPENSES - FIXED WITH ADD ----------
 export function VehicleExpenses(props: any = {}) {
   const onChanged = props?.onChanged;
   const [rows, setRows] = useState<any[]>([]);
+  const [vehicles, setVehicles] = useState<any[]>([]);
+  const [me, setMe] = useState<any>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [form, setForm] = useState<any>({ vehicle_id: "", expense_date: todayISO(), category: "Repair", description: "", amount: "" });
+
   const load = async () => {
     try {
       const r: any = await get("vehicle-expenses");
       setRows(r?.data || (Array.isArray(r) ? r : []));
     } catch {}
   };
-  useEffect(() => { load(); }, []);
+  const loadVehicles = async () => {
+    try {
+      const v: any = await get("vehicles");
+      const list = v?.data || (Array.isArray(v) ? v : []);
+      const active = list.filter((x: any) => x.status !== "archived");
+      setVehicles(active);
+      if (!form.vehicle_id && active.length) {
+        setForm((s: any) => ({ ...s, vehicle_id: active[0].id }));
+      }
+    } catch {}
+  };
+  const loadMe = async () => {
+    try {
+      const r: any = await get("me");
+      setMe(r?.user || r || null);
+    } catch {}
+  };
+  useEffect(() => { load(); loadVehicles(); loadMe(); }, []);
+
+  const effectiveRole = me?.role || (me as any)?.user?.role || "super_admin";
+  const canEdit = ["super_admin", "director", "operations_admin", "company_admin", "admin"].includes(String(effectiveRole));
+
+  const handleAdd = async () => {
+    try {
+      if (!form.vehicle_id) { alert("Select vehicle first"); return; }
+      if (!form.description) { alert("Description required"); return; }
+      if (!form.amount) { alert("Amount required"); return; }
+      const desc = form.category ? `${form.category} - ${form.description}` : form.description;
+      await postRes("vehicle-expenses", {
+        vehicle_id: form.vehicle_id,
+        expense_date: form.expense_date,
+        description: desc,
+        amount: Number(form.amount),
+        status: "confirmed",
+      });
+      setShowAdd(false);
+      setForm({ vehicle_id: vehicles[0]?.id || "", expense_date: todayISO(), category: "Repair", description: "", amount: "" });
+      await load();
+      if (onChanged) onChanged();
+    } catch (e: any) { alert(e?.message || "Failed to save"); }
+  };
+
   const handleDelete = async (row: any) => {
-    if (!confirm(`Delete "${row.description}" permanently?`)) return;
+    if (!confirm(`Delete "${row.description}" permanently? Investor balance will update.`)) return;
     try {
       await delRes("vehicle-expenses", String(row.id));
       await load();
       if (onChanged) onChanged();
     } catch (e: any) { alert(e?.message || "Delete failed"); }
   };
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Vehicle Expenses</h2><Btn onClick={load}>Refresh</Btn></div>
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-bold">Vehicle Expenses</h2>
+        <div className="flex gap-2">
+          {canEdit && <Btn onClick={() => setShowAdd(true)}>+ Add Expense</Btn>}
+          <Btn onClick={() => { load(); loadVehicles(); }}>Refresh</Btn>
+        </div>
+      </div>
       <Card><div className="p-2 overflow-auto">
         <table className="w-full text-sm">
           <thead><tr><th className="text-left p-2">Date</th><th className="text-left p-2">Vehicle</th><th className="text-left p-2">Description</th><th className="text-left p-2">Amount</th><th className="text-left p-2">Action</th></tr></thead>
@@ -275,7 +328,7 @@ export function VehicleExpenses(props: any = {}) {
             {rows.map((r: any) => (
               <tr key={String(r.id)} className="border-t">
                 <td className="p-2">{String(r.expense_date || "").slice(0, 10)}</td>
-                <td className="p-2">{r.reg || r.vehicle_id}</td>
+                <td className="p-2">{r.reg || r.registration_number || r.vehicle_id}</td>
                 <td className="p-2">{r.description}</td>
                 <td className="p-2">{fmt(r.amount)}</td>
                 <td className="p-2"><Btn onClick={() => handleDelete(r)}>Delete</Btn></td>
@@ -285,6 +338,29 @@ export function VehicleExpenses(props: any = {}) {
         </table>
         {!rows.length && <Empty title="No vehicle expenses" hint="No records found" />}
       </div></Card>
+      {showAdd && (
+        <Modal title="Record vehicle expense - deducts from investor now" onClose={() => setShowAdd(false)}>
+          <div className="grid gap-2">
+            <Field label="Vehicle (investor auto-linked)">
+              <select className={inputCls} value={form.vehicle_id} onChange={(e: any) => setForm({ ...form, vehicle_id: e.target.value })}>
+                {vehicles.map((v: any) => (
+                  <option key={String(v.id)} value={String(v.id)}>{v.registration_number} - {v.investor_name || v.make} {v.model || ""}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Date"><input className={inputCls} type="date" value={form.expense_date} onChange={(e: any) => setForm({ ...form, expense_date: e.target.value })} /></Field>
+            <Field label="Category">
+              <select className={inputCls} value={form.category} onChange={(e: any) => setForm({ ...form, category: e.target.value })}>
+                <option>Repair</option><option>Service</option><option>Tyres</option><option>Fuel</option><option>Insurance</option><option>Other</option>
+              </select>
+            </Field>
+            <Field label="Description"><input className={inputCls} value={form.description} onChange={(e: any) => setForm({ ...form, description: e.target.value })} placeholder="e.g. brake pads KBS238Y" /></Field>
+            <Field label="Amount KES"><input className={inputCls} type="number" min={1} value={form.amount} onChange={(e: any) => setForm({ ...form, amount: e.target.value })} placeholder="1350" /></Field>
+            <div className="text-xs opacity-60">Saved as CONFIRMED = deducts immediately from that car's investor. Example Timothy 1350.</div>
+            <Btn onClick={handleAdd}>Save - deduct now</Btn>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
