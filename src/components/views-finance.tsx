@@ -1,1655 +1,553 @@
 "use client";
+import { useEffect, useState } from "react";
+import { Card as UICard, Badge as UIBadge, Field as UIField, inputCls, Btn as UIBtn, Modal as UIModal, Empty as UIEmpty } from "@/components/ui";
+import { apiGet as apiGetRaw } from "@/components/api";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { apiGet, apiPost, apiPatch } from "./api";
-import {
-  Card,
-  StatCard,
-  Badge,
-  StatusPill,
-  Field,
-  inputCls,
-  Btn,
-  Modal,
-  Empty,
-  Money,
-  SectionTitle,
-} from "./ui";
+const Card: any = UICard;
+const Badge: any = UIBadge;
+const Field: any = UIField;
+const Btn: any = UIBtn;
+const Modal: any = UIModal;
+const Empty: any = UIEmpty;
+const get: any = apiGetRaw;
 
-export interface User {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  investorId?: string | null;
+function fmt(n: any) {
+  const v = Number(n || 0);
+  return "KES " + v.toLocaleString();
 }
-
-function formatDate(d: string | null | undefined): string {
-  if (!d) return "—";
-  try {
-    const dt = new Date(d);
-    if (isNaN(dt.getTime())) return String(d);
-    return dt.toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-  } catch {
-    return String(d);
-  }
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
 }
-
-// ==========================================
-// 1. COMPANY EXPENSES
-// ==========================================
-export function CompanyExpensesView({ user, onChanged }: { user?: User; onChanged?: () => void }) {
-  const [expenses, setExpenses] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showRejectModal, setShowRejectModal] = useState<any>(null);
-  const [rejectReason, setRejectReason] = useState("");
-  const [actionLoading, setActionLoading] = useState(false);
-  const [me, setMe] = useState<any>(null);
-
-  const [formData, setFormData] = useState({
-    description: "",
-    category: "Office & Admin",
-    amount: "",
-    expense_date: new Date().toISOString().slice(0, 10),
-    payment_method: "M-Pesa",
-    receipt_url: "",
+function toneFor(s: any): any {
+  const v = String(s || "").toLowerCase();
+  if (["approved", "confirmed", "active", "success"].includes(v)) return "green";
+  if (["pending_first", "pending_second", "pending", "draft"].includes(v)) return "amber";
+  if (["rejected", "suspended", "reversed", "danger"].includes(v)) return "red";
+  if (["director", "super_admin"].includes(v)) return "navy";
+  return "slate";
+}
+async function postRes(resource: string, body: any) {
+  const r = await fetch(`/api/westway?resource=${resource}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
   });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error || "Failed");
+  return j;
+}
+async function patchRes(resource: string, id: string, body: any) {
+  const r = await fetch(`/api/westway?resource=${resource}&id=${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error || "Update failed");
+  return j;
+}
+async function delRes(resource: string, id: string) {
+  const r = await fetch(`/api/westway?resource=${resource}&id=${encodeURIComponent(id)}`, { method: "DELETE" });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error || "Delete failed");
+  return j;
+}
 
-  useEffect(() => {
-    apiGet("me").then((r: any) => setMe(r.user)).catch(() => {});
-  }, []);
-
-  const effectiveRole = user?.role || me?.role || "super_admin";
-
-  const loadData = useCallback(async () => {
+// ---------- COMPANY FINANCES ----------
+export function CompanyFinances(props: any = {}) {
+  const onChanged = props?.onChanged;
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const load = async () => {
     try {
       setLoading(true);
-      const res = await apiGet("company-expenses", { status: statusFilter });
-      setExpenses(res.data || []);
-    } catch (e) {
-      console.error("Failed to load company expenses", e);
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.description || !formData.amount) return;
-    try {
-      setActionLoading(true);
-      await apiPost("company-expenses", {
-        ...formData,
-        amount: Number(formData.amount),
-      });
-      setShowAddModal(false);
-      setFormData({
-        description: "",
-        category: "Office & Admin",
-        amount: "",
-        expense_date: new Date().toISOString().slice(0, 10),
-        payment_method: "M-Pesa",
-        receipt_url: "",
-      });
-      await loadData();
-      onChanged?.();
-    } catch (err: any) {
-      alert(err.message || "Failed to create expense");
-    } finally {
-      setActionLoading(false);
-    }
+      const r: any = await get("overview");
+      setData(r);
+    } catch {} finally { setLoading(false); }
   };
-
-  const handleApprove = async (id: string) => {
-    try {
-      setActionLoading(true);
-      await apiPost("company-expense-action", { id, action: "approve" });
-      await loadData();
-      onChanged?.();
-    } catch (err: any) {
-      alert(err.message || "Failed to approve expense");
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleReject = async () => {
-    if (!showRejectModal) return;
-    try {
-      setActionLoading(true);
-      await apiPost("company-expense-action", {
-        id: showRejectModal.id,
-        action: "reject",
-        reason: rejectReason,
-      });
-      setShowRejectModal(null);
-      setRejectReason("");
-      await loadData();
-      onChanged?.();
-    } catch (err: any) {
-      alert(err.message || "Failed to reject expense");
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleDeleteExpense = async (id: string) => {
-    if (!confirm("Delete this expense permanently? It will be removed forever and totals will update everywhere.")) return;
-    try {
-      setActionLoading(true);
-      const r = await fetch(`/api/westway?resource=company-expenses&id=${id}`, { method: "DELETE" });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || "Delete failed");
-      await loadData();
-      onChanged?.();
-    } catch (err: any) {
-      alert(err.message || "Failed to delete expense");
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const isDirector = ["director", "super_admin", "company_admin", "operations_admin", "admin"].includes(effectiveRole);
-
+  useEffect(() => { load(); }, []);
+  const c = data?.company || {};
   return (
-    <div className="space-y-5">
-      <SectionTitle
-        title="Company Expenses"
-        sub="Track and approve operational & office expenditures"
-        right={
-          <div className="flex items-center gap-2">
-            <Btn variant="outline" onClick={loadData}>
-              ↻ Refresh
-            </Btn>
-            <Btn onClick={() => setShowAddModal(true)}>
-              + Record Expense
-            </Btn>
-          </div>
-        }
-      />
-
-      <div className="flex flex-wrap items-center gap-2">
-        {["all", "approved", "pending_first", "pending_second", "rejected", "reversed"].map((st) => (
-          <button
-            key={st}
-            onClick={() => setStatusFilter(st)}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold capitalize transition ${
-              statusFilter === st
-                ? "bg-[#0a1f44] text-white shadow-sm"
-                : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
-            }`}
-          >
-            {st.replace("_", " ")}
-          </button>
-        ))}
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-bold">Company Finances</h2>
+        <Btn onClick={() => { load(); if (onChanged) onChanged(); }}>Refresh</Btn>
       </div>
-
-      <Card>
-        <div className="overflow-x-auto scroll-thin">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                <th className="py-3 px-2">Date</th>
-                <th className="px-2">Description</th>
-                <th className="px-2">Category</th>
-                <th className="px-2">Amount</th>
-                <th className="px-2">Method</th>
-                <th className="px-2">Status</th>
-                <th className="px-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {expenses.map((exp) => (
-                <tr key={exp.id} className="hover:bg-slate-50/60 transition">
-                  <td className="py-3 px-2 text-xs font-medium text-slate-600">{formatDate(exp.expense_date)}</td>
-                  <td className="px-2 font-medium text-slate-800">{exp.description}</td>
-                  <td className="px-2">
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                      {exp.category}
-                    </span>
-                  </td>
-                  <td className="px-2 font-bold text-[#0a1f44]">
-                    <Money n={Number(exp.amount) || 0} />
-                  </td>
-                  <td className="px-2 text-xs text-slate-500">{exp.payment_method || "M-Pesa"}</td>
-                  <td className="px-2">
-                    <StatusPill value={exp.status} />
-                  </td>
-                  <td className="px-2 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      {isDirector && (exp.status === "pending_first" || exp.status === "pending_second") && (
-                        <>
-                          <Btn variant="primary" onClick={() => handleApprove(exp.id)} disabled={actionLoading} className="px-2.5 py-1 text-xs">
-                            ✓ Approve
-                          </Btn>
-                          <Btn variant="danger" onClick={() => setShowRejectModal(exp)} disabled={actionLoading} className="px-2.5 py-1 text-xs">
-                            ✕ Reject
-                          </Btn>
-                        </>
-                      )}
-                      {isDirector && (
-                        <button
-                          onClick={() => handleDeleteExpense(exp.id)}
-                          disabled={actionLoading}
-                          className="px-2.5 py-1 text-xs font-bold text-red-600 underline hover:text-red-800"
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {loading ? <div>Loading...</div> : (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Card><div className="p-4"><div className="text-xs opacity-60">Total Revenue</div><div className="font-bold">{fmt(c.revenue)}</div></div></Card>
+          <Card><div className="p-4"><div className="text-xs opacity-60">Total Commission</div><div className="font-bold">{fmt(c.commission)}</div></div></Card>
+          <Card><div className="p-4"><div className="text-xs opacity-60">Total Expenses</div><div className="font-bold">{fmt(c.expenses)}</div></div></Card>
+          <Card><div className="p-4"><div className="text-xs opacity-60">Net Profit</div><div className="font-bold">{fmt(c.balance)}</div></div></Card>
         </div>
-        {expenses.length === 0 && !loading && (
-          <Empty title="No expenses recorded" hint="Create a new expense record using the button above" />
-        )}
-      </Card>
-
-      {showAddModal && (
-        <Modal title="Record Company Expense" onClose={() => setShowAddModal(false)}>
-          <form onSubmit={handleCreate} className="space-y-3.5">
-            <Field label="Description *">
-              <input
-                className={inputCls}
-                placeholder="e.g. Office Internet, Rent, Office Supplies"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                required
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Category">
-                <select
-                  className={inputCls}
-                  value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                >
-                  <option value="Office & Admin">Office & Admin</option>
-                  <option value="Salaries & Wages">Salaries & Wages</option>
-                  <option value="Marketing">Marketing</option>
-                  <option value="Software & IT">Software & IT</option>
-                  <option value="Legal & Professional">Legal & Professional</option>
-                  <option value="Utilities">Utilities</option>
-                  <option value="Other">Other</option>
-                </select>
-              </Field>
-              <Field label="Amount (KES) *">
-                <input
-                  className={inputCls}
-                  type="number"
-                  placeholder="e.g. 5000"
-                  value={formData.amount}
-                  onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                  required
-                />
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Expense Date *">
-                <input
-                  className={inputCls}
-                  type="date"
-                  value={formData.expense_date}
-                  onChange={(e) => setFormData({ ...formData, expense_date: e.target.value })}
-                  required
-                />
-              </Field>
-              <Field label="Payment Method">
-                <select
-                  className={inputCls}
-                  value={formData.payment_method}
-                  onChange={(e) => setFormData({ ...formData, payment_method: e.target.value })}
-                >
-                  <option value="M-Pesa">M-Pesa</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Cash">Cash</option>
-                </select>
-              </Field>
-            </div>
-            <div className="pt-2 flex justify-end gap-2">
-              <Btn variant="ghost" type="button" onClick={() => setShowAddModal(false)}>
-                Cancel
-              </Btn>
-              <Btn type="submit" disabled={actionLoading}>
-                Save Expense
-              </Btn>
-            </div>
-          </form>
-        </Modal>
       )}
-
-      {showRejectModal && (
-        <Modal title="Reject Expense" onClose={() => setShowRejectModal(null)}>
-          <div className="space-y-3.5">
-            <p className="text-sm text-slate-600">
-              Please provide a reason for rejecting this expense.
-            </p>
-            <Field label="Rejection Reason *">
-              <input
-                className={inputCls}
-                placeholder="e.g. Duplicate submission, unapproved item"
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-              />
-            </Field>
-            <div className="pt-2 flex justify-end gap-2">
-              <Btn variant="ghost" onClick={() => setShowRejectModal(null)}>
-                Cancel
-              </Btn>
-              <Btn variant="danger" onClick={handleReject} disabled={actionLoading || !rejectReason}>
-                Confirm Rejection
-              </Btn>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <Card><div className="p-4 text-sm">Today: {fmt(c.todayCommission)} | Month: {fmt(c.monthCommission)} | Year: {fmt(c.yearCommission)} | Pending: {String(c.pendingCount || 0)} ({fmt(c.pendingAmt)})</div></Card>
     </div>
   );
 }
 
-// ==========================================
-// 2. VEHICLE EXPENSES
-// ==========================================
-export function VehicleExpensesView({ user, onChanged }: { user?: User; onChanged?: () => void }) {
-  const [expenses, setExpenses] = useState<any[]>([]);
-  const [vehicles, setVehicles] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const [form, setForm] = useState({
-    vehicle_id: "",
-    description: "",
-    category: "Repairs",
-    amount: "",
-    expense_date: new Date().toISOString().slice(0, 10),
-    payment_method: "M-Pesa",
-  });
-
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [expRes, vehRes] = await Promise.all([
-        apiGet("vehicle-expenses"),
-        apiGet("vehicles"),
-      ]);
-      setExpenses(expRes.data || []);
-      setVehicles(vehRes.data || []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.vehicle_id || !form.description || !form.amount) return;
-    try {
-      setSaving(true);
-      await apiPost("vehicle-expenses", {
-        ...form,
-        amount: Number(form.amount),
-      });
-      setShowModal(false);
-      setForm({
-        vehicle_id: "",
-        description: "",
-        category: "Repairs",
-        amount: "",
-        expense_date: new Date().toISOString().slice(0, 10),
-        payment_method: "M-Pesa",
-      });
-      await loadData();
-      onChanged?.();
-    } catch (err: any) {
-      alert(err.message || "Failed to record vehicle expense");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const isInvestor = user?.role === "investor";
-
-  return (
-    <div className="space-y-5">
-      <SectionTitle
-        title="Vehicle Expenses & Deductions"
-        sub="Track maintenance, fueling, repairs, and investor-charged vehicle expenses"
-        right={
-          !isInvestor && (
-            <Btn onClick={() => setShowModal(true)}>
-              + Record Vehicle Expense
-            </Btn>
-          )
-        }
-      />
-
-      <Card>
-        <div className="overflow-x-auto scroll-thin">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                <th className="py-3 px-2">Date</th>
-                <th className="px-2">Vehicle</th>
-                <th className="px-2">Investor</th>
-                <th className="px-2">Description</th>
-                <th className="px-2">Category</th>
-                <th className="px-2">Amount</th>
-                <th className="px-2">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {expenses.map((exp) => (
-                <tr key={exp.id} className="hover:bg-slate-50/60 transition">
-                  <td className="py-3 px-2 text-xs font-medium text-slate-600">{formatDate(exp.expense_date)}</td>
-                  <td className="px-2 font-bold text-[#0a1f44]">{exp.reg || "Vehicle"}</td>
-                  <td className="px-2 text-xs text-slate-600">{exp.investor_name || "Owner"}</td>
-                  <td className="px-2 font-medium text-slate-800">{exp.description}</td>
-                  <td className="px-2">
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                      {exp.category}
-                    </span>
-                  </td>
-                  <td className="px-2 font-bold text-rose-600">
-                    <Money n={Number(exp.amount) || 0} />
-                  </td>
-                  <td className="px-2">
-                    <StatusPill value={exp.status} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {expenses.length === 0 && !loading && (
-          <Empty title="No vehicle expenses found" hint="Vehicle repairs, tyres, and service expenses will show here" />
-        )}
-      </Card>
-
-      {showModal && (
-        <Modal title="Record Vehicle Expense" onClose={() => setShowModal(false)}>
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <Field label="Vehicle *">
-              <select
-                className={inputCls}
-                value={form.vehicle_id}
-                onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })}
-                required
-              >
-                <option value="">Select vehicle...</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.registration_number} — {v.make} {v.model}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
-            <Field label="Description *">
-              <input
-                className={inputCls}
-                placeholder="e.g. Brake pad replacement, Oil change, New tyre"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                required
-              />
-            </Field>
-
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Category">
-                <select
-                  className={inputCls}
-                  value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                >
-                  <option value="Repairs">Repairs</option>
-                  <option value="Service">Service</option>
-                  <option value="Tyres">Tyres</option>
-                  <option value="Fuel">Fuel</option>
-                  <option value="Car Wash">Car Wash</option>
-                  <option value="Other">Other</option>
-                </select>
-              </Field>
-              <Field label="Amount (KES) *">
-                <input
-                  className={inputCls}
-                  type="number"
-                  placeholder="e.g. 4500"
-                  value={form.amount}
-                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                  required
-                />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Date *">
-                <input
-                  className={inputCls}
-                  type="date"
-                  value={form.expense_date}
-                  onChange={(e) => setForm({ ...form, expense_date: e.target.value })}
-                  required
-                />
-              </Field>
-              <Field label="Payment Method">
-                <select
-                  className={inputCls}
-                  value={form.payment_method}
-                  onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
-                >
-                  <option value="M-Pesa">M-Pesa</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                </select>
-              </Field>
-            </div>
-
-            <div className="pt-2 flex justify-end gap-2">
-              <Btn variant="ghost" type="button" onClick={() => setShowModal(false)}>
-                Cancel
-              </Btn>
-              <Btn type="submit" disabled={saving}>
-                Save Expense
-              </Btn>
-            </div>
-          </form>
-        </Modal>
-      )}
-    </div>
-  );
-}
-
-// ==========================================
-// 3. MAINTENANCE RECORDS VIEW
-// ==========================================
-export function MaintenanceView({ user, onChanged }: { user?: User; onChanged?: () => void }) {
-  const [records, setRecords] = useState<any[]>([]);
-  const [vehicles, setVehicles] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const [form, setForm] = useState({
-    vehicle_id: "",
-    maintenance_type: "Service",
-    service_date: new Date().toISOString().slice(0, 10),
-    description: "",
-    garage: "",
-    cost: "",
-    next_service_date: "",
-  });
-
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [mRes, vRes] = await Promise.all([
-        apiGet("maintenance"),
-        apiGet("vehicles"),
-      ]);
-      setRecords(mRes.data || []);
-      setVehicles(vRes.data || []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.vehicle_id || !form.maintenance_type || !form.service_date) return;
-    try {
-      setSaving(true);
-      await apiPost("maintenance", {
-        ...form,
-        cost: Number(form.cost) || 0,
-      });
-      setShowModal(false);
-      setForm({
-        vehicle_id: "",
-        maintenance_type: "Service",
-        service_date: new Date().toISOString().slice(0, 10),
-        description: "",
-        garage: "",
-        cost: "",
-        next_service_date: "",
-      });
-      await loadData();
-      onChanged?.();
-    } catch (err: any) {
-      alert(err.message || "Failed to save maintenance record");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const isInvestor = user?.role === "investor";
-
-  return (
-    <div className="space-y-5">
-      <SectionTitle
-        title="Fleet Maintenance & Service"
-        sub="Scheduled servicing, inspections, and garage history"
-        right={
-          !isInvestor && (
-            <Btn onClick={() => setShowModal(true)}>
-              + Record Maintenance
-            </Btn>
-          )
-        }
-      />
-
-      <Card>
-        <div className="overflow-x-auto scroll-thin">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                <th className="py-3 px-2">Service Date</th>
-                <th className="px-2">Vehicle</th>
-                <th className="px-2">Type</th>
-                <th className="px-2">Garage</th>
-                <th className="px-2">Description</th>
-                <th className="px-2">Cost</th>
-                <th className="px-2">Next Due</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {records.map((m) => (
-                <tr key={m.id} className="hover:bg-slate-50/60 transition">
-                  <td className="py-3 px-2 text-xs font-medium text-slate-600">{formatDate(m.service_date)}</td>
-                  <td className="px-2 font-bold text-[#0a1f44]">{m.reg || "Vehicle"}</td>
-                  <td className="px-2">
-                    <Badge tone="blue">{m.maintenance_type}</Badge>
-                  </td>
-                  <td className="px-2 text-xs text-slate-600">{m.garage || "In-house"}</td>
-                  <td className="px-2 text-xs text-slate-700">{m.description || "—"}</td>
-                  <td className="px-2 font-bold text-slate-800">
-                    <Money n={Number(m.cost) || 0} />
-                  </td>
-                  <td className="px-2 text-xs text-slate-500">{formatDate(m.next_service_date)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {records.length === 0 && !loading && (
-          <Empty title="No maintenance history" hint="Record garage visits and service maintenance schedules above" />
-        )}
-      </Card>
-
-      {showModal && (
-        <Modal title="Record Maintenance" onClose={() => setShowModal(false)}>
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <Field label="Vehicle *">
-              <select
-                className={inputCls}
-                value={form.vehicle_id}
-                onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })}
-                required
-              >
-                <option value="">Select vehicle...</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.registration_number} — {v.make} {v.model}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Maintenance Type *">
-                <select
-                  className={inputCls}
-                  value={form.maintenance_type}
-                  onChange={(e) => setForm({ ...form, maintenance_type: e.target.value })}
-                >
-                  <option value="Service">Routine Service</option>
-                  <option value="Repair">Mechanical Repair</option>
-                  <option value="Inspection">Inspection</option>
-                  <option value="Tyres">Tyres & Alignment</option>
-                  <option value="Bodywork">Bodywork / Paint</option>
-                </select>
-              </Field>
-              <Field label="Service Date *">
-                <input
-                  className={inputCls}
-                  type="date"
-                  value={form.service_date}
-                  onChange={(e) => setForm({ ...form, service_date: e.target.value })}
-                  required
-                />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Garage / Mechanic">
-                <input
-                  className={inputCls}
-                  placeholder="e.g. Westlands Auto Care"
-                  value={form.garage}
-                  onChange={(e) => setForm({ ...form, garage: e.target.value })}
-                />
-              </Field>
-              <Field label="Cost (KES)">
-                <input
-                  className={inputCls}
-                  type="number"
-                  placeholder="e.g. 8500"
-                  value={form.cost}
-                  onChange={(e) => setForm({ ...form, cost: e.target.value })}
-                />
-              </Field>
-            </div>
-
-            <Field label="Description">
-              <input
-                className={inputCls}
-                placeholder="e.g. Oil change, filter replacement, spark plugs"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-              />
-            </Field>
-
-            <Field label="Next Service Due Date">
-              <input
-                className={inputCls}
-                type="date"
-                value={form.next_service_date}
-                onChange={(e) => setForm({ ...form, next_service_date: e.target.value })}
-              />
-            </Field>
-
-            <div className="pt-2 flex justify-end gap-2">
-              <Btn variant="ghost" type="button" onClick={() => setShowModal(false)}>
-                Cancel
-              </Btn>
-              <Btn type="submit" disabled={saving}>
-                Save Record
-              </Btn>
-            </div>
-          </form>
-        </Modal>
-      )}
-    </div>
-  );
-}
-
-// ==========================================
-// 4. INVESTOR ACCOUNTS & PAYOUTS
-// ==========================================
-export function InvestorAccounts({ user, onChanged }: { user?: User; onChanged?: () => void }) {
-  const [investors, setInvestors] = useState<any[]>([]);
+// ---------- INVESTOR ACCOUNTS + PAYOUTS ----------
+export function InvestorAccounts(props: any = {}) {
+  const onChanged = props?.onChanged;
+  const [invs, setInvs] = useState<any[]>([]);
   const [payouts, setPayouts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedInvestor, setSelectedInvestor] = useState<any>(null);
-  const [payoutAmount, setPayoutAmount] = useState("");
-  const [payoutMethod, setPayoutMethod] = useState("M-Pesa");
-  const [payoutModalOpen, setPayoutModalOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-
-  const loadData = useCallback(async () => {
+  const load = async () => {
     try {
-      setLoading(true);
-      const [invRes, payRes] = await Promise.all([
-        apiGet("investors"),
-        apiGet("payouts"),
-      ]);
-      setInvestors(invRes.data || []);
-      setPayouts(payRes.data || []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleRecordPayout = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedInvestor || !payoutAmount) return;
+      const a: any = await get("investors");
+      setInvs(a?.data || (Array.isArray(a) ? a : []));
+    } catch {}
     try {
-      setSubmitting(true);
-      await apiPost("payouts", {
-        investor_id: selectedInvestor.id,
-        amount: Number(payoutAmount),
-        payment_method: payoutMethod,
-        payout_date: new Date().toISOString().slice(0, 10),
-      });
-      setPayoutModalOpen(false);
-      setPayoutAmount("");
-      setSelectedInvestor(null);
-      await loadData();
-      onChanged?.();
-    } catch (err: any) {
-      alert(err.message || "Failed to record payout");
-    } finally {
-      setSubmitting(false);
-    }
+      const b: any = await get("payouts");
+      setPayouts(b?.data || (Array.isArray(b) ? b : []));
+    } catch {}
   };
-
-  const isInvestor = user?.role === "investor";
-
+  useEffect(() => { load(); }, []);
+  const handleDeletePayout = async (row: any) => {
+    if (!confirm(`Delete payment ${row.reference || row.id} permanently? Totals will update.`)) return;
+    try {
+      await delRes("payouts", String(row.id));
+      await load();
+      if (onChanged) onChanged();
+    } catch (e: any) { alert(e?.message || "Delete failed"); }
+  };
   return (
-    <div className="space-y-6">
-      <SectionTitle
-        title="Investor Accounts & Payouts"
-        sub="Live account balances, accumulated earnings, deductions & payout history"
-      />
-
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {investors.map((inv) => {
-          const balance = (Number(inv.total_earnings) || 0) - (Number(inv.total_expenses) || 0) - (Number(inv.total_payouts) || 0);
-          return (
-            <Card key={inv.id} className="relative overflow-hidden border border-slate-200">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="font-extrabold text-[#0a1f44] text-base">{inv.name}</h3>
-                  <p className="text-xs text-slate-500">{inv.email} • {inv.phone || "No phone"}</p>
-                </div>
-                <Badge tone={balance > 0 ? "green" : balance < 0 ? "red" : "slate"}>
-                  {inv.payment_preference || "daily"}
-                </Badge>
-              </div>
-
-              <div className="my-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-center">
-                <div>
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Earnings</p>
-                  <p className="text-xs font-bold text-emerald-600">
-                    <Money n={Number(inv.total_earnings) || 0} />
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Expenses</p>
-                  <p className="text-xs font-bold text-rose-500">
-                    <Money n={Number(inv.total_expenses) || 0} />
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Paid Out</p>
-                  <p className="text-xs font-bold text-slate-700">
-                    <Money n={Number(inv.total_payouts) || 0} />
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-                <div>
-                  <span className="text-[11px] font-semibold text-slate-500">Available Balance:</span>
-                  <p className="text-base font-black text-[#0a1f44]">
-                    <Money n={balance} />
-                  </p>
-                </div>
-                {!isInvestor && (
-                  <Btn
-                    disabled={balance <= 0}
-                    onClick={() => {
-                      setSelectedInvestor(inv);
-                      setPayoutAmount(String(balance > 0 ? balance : ""));
-                      setPayoutModalOpen(true);
-                    }}
-                    className="px-3 py-1.5 text-xs"
-                  >
-                    Disburse Payout
-                  </Btn>
-                )}
-              </div>
-            </Card>
-          );
-        })}
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-bold">Investor Accounts</h2>
+        <Btn onClick={load}>Refresh</Btn>
       </div>
-
-      {investors.length === 0 && !loading && (
-        <Empty title="No investors found" hint="Add investors from the Investors Management section" />
-      )}
-
-      <Card>
-        <p className="mb-3 text-sm font-extrabold text-[#0a1f44]">Payout history & receipts</p>
-        <div className="overflow-x-auto scroll-thin">
-          <table className="w-full min-w-[680px] text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                <th className="py-2.5 px-2">Date</th>
-                <th className="px-2">Investor</th>
-                <th className="px-2">Type</th>
-                <th className="px-2">Amount</th>
-                <th className="px-2">Method</th>
-                <th className="px-2">Reference</th>
+      <Card><div className="p-2 overflow-auto">
+        <table className="w-full text-sm">
+          <thead><tr><th className="text-left p-2">Investor</th><th className="text-left p-2">Earnings</th><th className="text-left p-2">Expenses</th><th className="text-left p-2">Payouts</th><th className="text-left p-2">Balance</th></tr></thead>
+          <tbody>
+            {invs.map((r: any) => (
+              <tr key={String(r.id)} className="border-t">
+                <td className="p-2">{r.name}</td>
+                <td className="p-2">{fmt(r.total_earnings)}</td>
+                <td className="p-2">{fmt(r.total_expenses)}</td>
+                <td className="p-2">{fmt(r.total_payouts)}</td>
+                <td className="p-2 font-bold">{fmt(r.balance)}</td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {payouts.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/60 transition">
-                  <td className="py-2.5 px-2 text-xs font-medium text-slate-600">{formatDate(p.payout_date)}</td>
-                  <td className="px-2 font-medium text-slate-800">{p.investor_name || "Investor"}</td>
-                  <td className="px-2 text-xs uppercase text-slate-500">{p.payout_type || "daily"}</td>
-                  <td className="px-2 font-bold text-emerald-600">
-                    <Money n={Number(p.amount) || 0} />
-                  </td>
-                  <td className="px-2 text-xs text-slate-600">{p.payment_method || "M-Pesa"}</td>
-                  <td className="px-2 font-mono text-xs text-slate-500">{p.reference || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {payouts.length === 0 && !loading && (
-          <Empty title="No payouts yet" hint="Disbursed payouts will appear here with full audit history" />
-        )}
-      </Card>
-
-      {payoutModalOpen && selectedInvestor && (
-        <Modal title={`Disburse Payout — ${selectedInvestor.name}`} onClose={() => setPayoutModalOpen(false)}>
-          <form onSubmit={handleRecordPayout} className="space-y-3.5">
-            <Field label="Amount (KES) *">
-              <input
-                className={inputCls}
-                type="number"
-                value={payoutAmount}
-                onChange={(e) => setPayoutAmount(e.target.value)}
-                required
-              />
-            </Field>
-            <Field label="Payment Method">
-              <select
-                className={inputCls}
-                value={payoutMethod}
-                onChange={(e) => setPayoutMethod(e.target.value)}
-              >
-                <option value="M-Pesa">M-Pesa ({selectedInvestor?.mpesa_number || "Default"})</option>
-                <option value="Bank Transfer">Bank Transfer ({selectedInvestor?.bank_details || "Default"})</option>
-                <option value="Cash">Cash</option>
-              </select>
-            </Field>
-            <div className="pt-2 flex justify-end gap-2">
-              <Btn variant="ghost" type="button" onClick={() => setPayoutModalOpen(false)}>
-                Cancel
-              </Btn>
-              <Btn type="submit" disabled={submitting}>
-                Confirm Disbursal
-              </Btn>
-            </div>
-          </form>
-        </Modal>
-      )}
+            ))}
+          </tbody>
+        </table>
+        {!invs.length && <Empty title="No investors" hint="Add investors to see balances" />}
+      </div></Card>
+      <h3 className="font-bold">Payments / Payouts</h3>
+      <Card><div className="p-2 overflow-auto">
+        <table className="w-full text-sm">
+          <thead><tr><th className="text-left p-2">Ref</th><th className="text-left p-2">Investor</th><th className="text-left p-2">Amount</th><th className="text-left p-2">Date</th><th className="text-left p-2">Action</th></tr></thead>
+          <tbody>
+            {payouts.map((p: any) => (
+              <tr key={String(p.id)} className="border-t">
+                <td className="p-2">{p.reference}</td>
+                <td className="p-2">{p.investor_name || p.investor_id}</td>
+                <td className="p-2">{fmt(p.amount)}</td>
+                <td className="p-2">{String(p.payout_date || "").slice(0, 10)}</td>
+                <td className="p-2"><Btn onClick={() => handleDeletePayout(p)}>Delete</Btn></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!payouts.length && <Empty title="No payments" hint="All PO- / MPO- records deleted" />}
+      </div></Card>
     </div>
   );
 }
 
-// ==========================================
-// 5. FINANCIAL REPORTS VIEW (MULTI-DAY)
-// ==========================================
-export function FinancialReportsView({ user }: { user?: User }) {
-  const [reportType, setReportType] = useState<"company" | "investor" | "vehicle">("company");
-  const [from, setFrom] = useState(() => {
-    const d = new Date();
-    d.setDate(1);
-    return d.toISOString().slice(0, 10);
-  });
-  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
-  const [data, setData] = useState<any>({});
-  const [loading, setLoading] = useState(false);
-
-  const loadReport = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await apiGet("reports", { type: reportType, from, to, role: user?.role || "super_admin" });
-      setData(res || {});
-    } catch (e) {
-      console.error("Failed to load reports", e);
-    } finally {
-      setLoading(false);
-    }
-  }, [reportType, from, to, user?.role]);
-
-  useEffect(() => {
-    loadReport();
-  }, [loadReport]);
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const hires = data.hires || [];
-  const expenses = data.expenses || [];
-  const vehicles = data.vehicles || [];
-
-  const totalRevenue = useMemo(() => hires.reduce((acc: number, h: any) => acc + (Number(h.daily_hire_amount) || 0), 0), [hires]);
-  const totalCommission = useMemo(() => hires.reduce((acc: number, h: any) => acc + (Number(h.company_commission) || 0), 0), [hires]);
-  const totalInvestorEarnings = useMemo(() => hires.reduce((acc: number, h: any) => acc + (Number(h.investor_earnings) || 0), 0), [hires]);
-  const totalExpenses = useMemo(() => expenses.reduce((acc: number, e: any) => acc + (Number(e.amount) || 0), 0), [expenses]);
-  const totalHireDays = useMemo(() => hires.reduce((acc: number, h: any) => acc + (Number(h.days) || 1), 0), [hires]);
-
-  return (
-    <div className="space-y-5">
-      <SectionTitle
-        title="Financial Statements & Reports"
-        sub="Comprehensive audit reports with multi-day duration and revenue tracking"
-        right={
-          <Btn variant="outline" onClick={handlePrint}>
-            🖨 Print / Export PDF
-          </Btn>
-        }
-      />
-
-      <Card className="p-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-          <Field label="Report Type">
-            <select
-              className={inputCls}
-              value={reportType}
-              onChange={(e) => setReportType(e.target.value as any)}
-            >
-              {user?.role !== "investor" && <option value="company">Westway Company Statement</option>}
-              <option value="investor">Investor Earnings & Deductions</option>
-              <option value="vehicle">Vehicle Performance Statement</option>
-            </select>
-          </Field>
-
-          <Field label="Start Date">
-            <input
-              className={inputCls}
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-          </Field>
-
-          <Field label="End Date">
-            <input
-              className={inputCls}
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </Field>
-
-          <Btn onClick={loadReport} disabled={loading} className="w-full">
-            Generate Statement
-          </Btn>
-        </div>
-      </Card>
-
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-        <StatCard label="Total Hire Revenue" value={`KES ${totalRevenue.toLocaleString()}`} sub={`${totalHireDays} billable days`} tone="blue" />
-        {reportType === "company" ? (
-          <>
-            <StatCard label="Westway Commission" value={`KES ${totalCommission.toLocaleString()}`} sub="KES 1,000 / day rate" tone="green" />
-            <StatCard label="Company Expenses" value={`KES ${totalExpenses.toLocaleString()}`} sub="Approved deductions" tone="red" />
-            <StatCard label="Net Profit" value={`KES ${(totalCommission - totalExpenses).toLocaleString()}`} sub="Commission minus expenses" tone="navy" />
-          </>
-        ) : (
-          <>
-            <StatCard label="Investor Earnings" value={`KES ${totalInvestorEarnings.toLocaleString()}`} sub="Revenue minus commission" tone="green" />
-            <StatCard label="Vehicle Expenses" value={`KES ${totalExpenses.toLocaleString()}`} sub="Maintenance & repairs" tone="red" />
-            <StatCard label="Net Receivable" value={`KES ${(totalInvestorEarnings - totalExpenses).toLocaleString()}`} sub="Disbursable profit" tone="navy" />
-          </>
-        )}
-      </div>
-
-      {reportType === "company" && (
-        <Card>
-          <p className="mb-3 text-sm font-black text-[#0a1f44]">Hire Commissions Earned</p>
-          <div className="overflow-x-auto scroll-thin">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                  <th className="py-2.5 px-2">Hire Dates</th>
-                  <th className="px-2">Duration</th>
-                  <th className="px-2">Vehicle</th>
-                  <th className="px-2">Gross Total</th>
-                  <th className="px-2">Westway Commission</th>
-                  <th className="px-2">Investor Net</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {hires.map((h: any) => {
-                  const days = Number(h.days) || 1;
-                  const hasRange = h.return_date && h.return_date !== h.hire_date;
-                  return (
-                    <tr key={h.id} className="hover:bg-slate-50/60 transition">
-                      <td className="py-2.5 px-2 text-xs font-semibold text-slate-700">
-                        {formatDate(h.hire_date)}
-                        {hasRange && ` → ${formatDate(h.return_date)}`}
-                      </td>
-                      <td className="px-2">
-                        <Badge tone="blue">
-                          {days} {days === 1 ? "day" : "days"}
-                        </Badge>
-                      </td>
-                      <td className="px-2 font-bold text-[#0a1f44]">{h.reg || "Vehicle"}</td>
-                      <td className="px-2 font-medium text-slate-600">
-                        <Money n={Number(h.daily_hire_amount) || 0} />
-                      </td>
-                      <td className="px-2 font-bold text-emerald-600">
-                        <Money n={Number(h.company_commission) || 0} />
-                      </td>
-                      <td className="px-2 text-slate-700">
-                        <Money n={Number(h.investor_earnings) || 0} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {hires.length === 0 && !loading && (
-            <Empty title="No hires in this period" hint="Try expanding the start and end dates" />
-          )}
-        </Card>
-      )}
-
-      {reportType === "investor" && (
-        <Card>
-          <p className="mb-3 text-sm font-black text-[#0a1f44]">Investor Hire Statements</p>
-          <div className="overflow-x-auto scroll-thin">
-            <table className="w-full min-w-[760px] text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                  <th className="py-2.5 px-2">Hire Dates</th>
-                  <th className="px-2">Vehicle</th>
-                  <th className="px-2">Duration</th>
-                  <th className="px-2">Gross Total</th>
-                  <th className="px-2">Commission (KES 1,000/d)</th>
-                  <th className="px-2">Investor Earnings</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {hires.map((h: any) => {
-                  const days = Number(h.days) || 1;
-                  const hasRange = h.return_date && h.return_date !== h.hire_date;
-                  return (
-                    <tr key={h.id} className="hover:bg-slate-50/60 transition">
-                      <td className="py-2.5 px-2 text-xs font-semibold text-slate-700">
-                        {formatDate(h.hire_date)}
-                        {hasRange && ` → ${formatDate(h.return_date)}`}
-                      </td>
-                      <td className="px-2 font-bold text-[#0a1f44]">{h.reg || "Vehicle"}</td>
-                      <td className="px-2">
-                        <Badge tone="blue">
-                          {days} {days === 1 ? "day" : "days"}
-                        </Badge>
-                      </td>
-                      <td className="px-2 font-medium text-slate-600">
-                        <Money n={Number(h.daily_hire_amount) || 0} />
-                      </td>
-                      <td className="px-2 font-medium text-slate-400">
-                        -<Money n={Number(h.company_commission) || 0} />
-                      </td>
-                      <td className="px-2 font-bold text-emerald-600">
-                        <Money n={Number(h.investor_earnings) || 0} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {hires.length === 0 && !loading && (
-            <Empty title="No hire revenue found" hint="Select a broader date range or verify confirmed hires" />
-          )}
-        </Card>
-      )}
-
-      {reportType === "vehicle" && (
-        <Card>
-          <p className="mb-3 text-sm font-black text-[#0a1f44]">Fleet Vehicle Performance Overview</p>
-          <div className="overflow-x-auto scroll-thin">
-            <table className="w-full min-w-[760px] text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                  <th className="py-2.5 px-2">Vehicle</th>
-                  <th className="px-2">Owner / Investor</th>
-                  <th className="px-2">Days Rented</th>
-                  <th className="px-2">Total Revenue</th>
-                  <th className="px-2">Commission</th>
-                  <th className="px-2">Investor Net</th>
-                  <th className="px-2">Expenses</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {vehicles.map((v: any) => (
-                  <tr key={v.id} className="hover:bg-slate-50/60 transition">
-                    <td className="py-2.5 px-2 font-bold text-[#0a1f44]">{v.reg} <span className="text-xs font-normal text-slate-500">({v.make} {v.model})</span></td>
-                    <td className="px-2 text-xs text-slate-600">{v.investor_name || "Company"}</td>
-                    <td className="px-2 font-semibold text-sky-700">{v.days || 0} days</td>
-                    <td className="px-2 font-bold text-slate-800">
-                      <Money n={Number(v.revenue) || 0} />
-                    </td>
-                    <td className="px-2 text-xs text-slate-500">
-                      <Money n={Number(v.commission) || 0} />
-                    </td>
-                    <td className="px-2 font-bold text-emerald-600">
-                      <Money n={Number(v.earnings) || 0} />
-                    </td>
-                    <td className="px-2 text-xs text-rose-500">
-                      <Money n={Number(v.expenses) || 0} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {vehicles.length === 0 && !loading && (
-            <Empty title="No vehicle stats available" hint="Fleet performance metrics will appear here" />
-          )}
-        </Card>
-      )}
-    </div>
-  );
-}
-
-// ==========================================
-// 6. USERS MANAGEMENT VIEW
-// ==========================================
-export function UsersView({ user }: { user?: User }) {
-  const [users, setUsers] = useState<any[]>([]);
+// ---------- COMPANY EXPENSES ----------
+export function CompanyExpenses(props: any = {}) {
+  const onlyApprovals = props?.onlyApprovals || false;
+  const onChanged = props?.onChanged;
   const [me, setMe] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [editing, setEditing] = useState<any>(null);
-  const [editForm, setEditForm] = useState({ name: "", phone: "", role: "operations_admin", password: "" });
-
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    password: "",
-    role: "operations_admin",
-    phone: "",
-  });
-
-  useEffect(() => {
-    apiGet("me").then((r: any) => setMe(r.user)).catch(() => {});
-  }, []);
-
-  const effectiveRole = user?.role || me?.role || "super_admin";
-  const effectiveId = (user as any)?.id || me?.id;
-  const isSuper = effectiveRole === "super_admin";
-
-  const loadData = useCallback(async () => {
+  const [rows, setRows] = useState<any[]>([]);
+  const [form, setForm] = useState<any>({ description: "", category: "Administration", amount: "", expense_date: todayISO(), payment_method: "M-Pesa" });
+  const loadMe = async () => {
     try {
-      setLoading(true);
-      const res = await apiGet("users");
-      setUsers(res.data || []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name || !form.email || !form.password) return;
-    try {
-      setSaving(true);
-      await apiPost("users", form);
-      setShowModal(false);
-      setForm({ name: "", email: "", password: "", role: "operations_admin", phone: "" });
-      await loadData();
-    } catch (err: any) {
-      alert(err.message || "Failed to create user");
-    } finally {
-      setSaving(false);
-    }
+      const r: any = await get("me");
+      setMe(r?.user || r || null);
+    } catch {}
   };
-
-  const handleDeleteUser = async (u: any) => {
-    if (!confirm(`Delete ${u.name}? This will PERMANENTLY delete user, vehicles and all money records.`)) return;
+  const loadData = async () => {
     try {
-      const r = await fetch(`/api/westway?resource=users&id=${u.id}`, { method: "DELETE" });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || "Delete failed");
-      await loadData();
-    } catch (e: any) {
-      alert(e.message || "Delete failed");
-    }
+      const r: any = await get("company-expenses");
+      const d = r?.data || (Array.isArray(r) ? r : []);
+      setRows(d);
+    } catch {}
   };
+  useEffect(() => { loadMe(); loadData(); }, []);
+  const meRole = me?.role || me?.user?.role || "super_admin";
+  const canDelete = ["super_admin", "director", "company_admin", "operations_admin", "admin"].includes(String(meRole));
+  const filtered = onlyApprovals ? rows.filter((x: any) => ["pending_first", "pending_second", "draft"].includes(String(x.status))) : rows;
+  const totalApproved = rows.filter((x: any) => x.status === "approved").reduce((s: number, x: any) => s + Number(x.amount || 0), 0);
 
-  const handleToggleStatus = async (u: any) => {
-    const nextStatus = u.status === "active" ? "suspended" : "active";
+  const handleAdd = async () => {
     try {
-      await apiPatch("users", u.id, { status: nextStatus });
+      if (!form.description || !form.amount) { alert("Description and amount required"); return; }
+      await postRes("company-expenses", { ...form, amount: Number(form.amount) });
+      setForm({ description: "", category: "Administration", amount: "", expense_date: todayISO(), payment_method: "M-Pesa" });
       await loadData();
-    } catch (err: any) {
-      alert(err.message || "Failed to update user status");
-    }
+      if (onChanged) onChanged();
+    } catch (e: any) { alert(e?.message || "Failed"); }
   };
-
-  const openEdit = (u: any) => {
-    setEditing(u);
-    setEditForm({ name: u.name || "", phone: u.phone || "", role: u.role || "operations_admin", password: "" });
-  };
-
-  const handleEditSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editing) return;
+  const handleDelete = async (row: any) => {
+    if (!confirm(`Delete "${row.description}" permanently? Totals will update and it will never show again.`)) return;
     try {
-      setSaving(true);
-      const payload: any = { name: editForm.name, role: editForm.role, phone: editForm.phone };
-      if (editForm.password) payload.password = editForm.password;
-      await apiPatch("users", editing.id, payload);
-      setEditing(null);
+      await delRes("company-expenses", String(row.id));
       await loadData();
-    } catch (err: any) {
-      alert(err.message || "Failed to update user");
-    } finally {
-      setSaving(false);
-    }
+      if (onChanged) onChanged();
+    } catch (e: any) { alert(e?.message || "Delete failed"); }
+  };
+  const handleAction = async (row: any, act: string) => {
+    try {
+      await postRes("company-expense-action", { id: row.id, action: act });
+      await loadData();
+      if (onChanged) onChanged();
+    } catch (e: any) { alert(e?.message || "Action failed"); }
   };
 
   return (
-    <div className="space-y-5">
-      <SectionTitle
-        title="User & Access Management"
-        sub="Control staff accounts, director roles, and access credentials"
-        right={isSuper && <Btn onClick={() => setShowModal(true)}>+ Add User</Btn>}
-      />
-      <Card>
-        <div className="overflow-x-auto scroll-thin">
-          <table className="w-full min-w-[680px] text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                <th className="py-3 px-2">Name</th>
-                <th className="px-2">Email</th>
-                <th className="px-2">Role</th>
-                <th className="px-2">Phone</th>
-                <th className="px-2">Status</th>
-                <th className="px-2 text-right">Action</th>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-bold">{onlyApprovals ? "Approvals" : "Company Expenses"} - {fmt(totalApproved)}</h2>
+        <Btn onClick={() => { loadData(); }}>Refresh</Btn>
+      </div>
+      {!onlyApprovals && (
+        <Card><div className="p-3 grid grid-cols-2 md:grid-cols-5 gap-2">
+          <Field label="Description"><input className={inputCls} value={form.description} onChange={(e: any) => setForm({ ...form, description: e.target.value })} /></Field>
+          <Field label="Amount"><input className={inputCls} type="number" value={form.amount} onChange={(e: any) => setForm({ ...form, amount: e.target.value })} /></Field>
+          <Field label="Date"><input className={inputCls} type="date" value={form.expense_date} onChange={(e: any) => setForm({ ...form, expense_date: e.target.value })} /></Field>
+          <Field label="Category"><input className={inputCls} value={form.category} onChange={(e: any) => setForm({ ...form, category: e.target.value })} /></Field>
+          <div className="flex items-end"><Btn onClick={handleAdd}>Add</Btn></div>
+        </div></Card>
+      )}
+      <Card><div className="p-2 overflow-auto">
+        <table className="w-full text-sm">
+          <thead><tr><th className="text-left p-2">Date</th><th className="text-left p-2">Description</th><th className="text-left p-2">Amount</th><th className="text-left p-2">Status</th><th className="text-left p-2">Action</th></tr></thead>
+          <tbody>
+            {filtered.map((r: any) => (
+              <tr key={String(r.id)} className="border-t">
+                <td className="p-2">{String(r.expense_date || "").slice(0, 10)}</td>
+                <td className="p-2">{r.description}</td>
+                <td className="p-2">{fmt(r.amount)}</td>
+                <td className="p-2"><Badge tone={toneFor(r.status)}>{String(r.status)}</Badge></td>
+                <td className="p-2 flex gap-2">
+                  {(r.status === "pending_first" || r.status === "pending_second") && <Btn onClick={() => handleAction(r, "approve")}>Approve</Btn>}
+                  {(r.status === "pending_first" || r.status === "pending_second") && <Btn onClick={() => handleAction(r, "reject")}>Reject</Btn>}
+                  {canDelete && <Btn onClick={() => handleDelete(r)}>Delete</Btn>}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {users.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/60 transition">
-                  <td className="py-3 px-2 font-bold text-[#0a1f44]">{u.name}</td>
-                  <td className="px-2 text-xs text-slate-600">{u.email}</td>
-                  <td className="px-2">
-                    <Badge tone={u.role === "super_admin" ? "navy" : u.role === "director" ? "blue" : "slate"}>
-                      {u.role.replace("_", " ")}
-                    </Badge>
-                  </td>
-                  <td className="px-2 text-xs text-slate-500">{u.phone || "—"}</td>
-                  <td className="px-2"><StatusPill value={u.status || "active"} /></td>
-                  <td className="px-2 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {isSuper && u.id !== effectiveId && (
-                        <>
-                          <button onClick={() => openEdit(u)} className="text-xs font-bold text-blue-700 underline">Edit</button>
-                          <Btn variant={u.status === "active" ? "ghost" : "primary"} onClick={() => handleToggleStatus(u)} className="px-2.5 py-1 text-xs">
-                            {u.status === "active" ? "Suspend" : "Activate"}
-                          </Btn>
-                          <button onClick={() => handleDeleteUser(u)} className="text-xs font-bold text-red-600 underline hover:text-red-800">Delete</button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {users.length === 0 && !loading && <Empty title="No users found" hint="Add users using the button above" />}
-      </Card>
-
-      {showModal && (
-        <Modal title="Create New User" onClose={() => setShowModal(false)}>
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <Field label="Full Name *"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></Field>
-            <Field label="Email Address *"><input className={inputCls} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Role *">
-                <select className={inputCls} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                  <option value="operations_admin">Operations Admin</option>
-                  <option value="director">Director</option>
-                  <option value="super_admin">Super Admin</option>
-                </select>
-              </Field>
-              <Field label="Password *"><input className={inputCls} type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></Field>
-            </div>
-            <Field label="Phone Number"><input className={inputCls} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
-            <div className="pt-2 flex justify-end gap-2">
-              <Btn variant="ghost" type="button" onClick={() => setShowModal(false)}>Cancel</Btn>
-              <Btn type="submit" disabled={saving}>Create User</Btn>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {editing && (
-        <Modal title={`Edit User — ${editing.name}`} onClose={() => setEditing(null)}>
-          <form onSubmit={handleEditSave} className="space-y-3.5">
-            <Field label="Full Name *"><input className={inputCls} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} required /></Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Role *">
-                <select className={inputCls} value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}>
-                  <option value="operations_admin">Operations Admin</option>
-                  <option value="director">Director</option>
-                  <option value="super_admin">Super Admin</option>
-                  <option value="investor">Investor</option>
-                </select>
-              </Field>
-              <Field label="Phone"><input className={inputCls} value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} /></Field>
-            </div>
-            <Field label="New Password (leave blank to keep)">
-              <input className={inputCls} type="password" placeholder="••••••••" value={editForm.password} onChange={(e) => setEditForm({ ...editForm, password: e.target.value })} />
-            </Field>
-            <div className="pt-2 flex justify-end gap-2">
-              <Btn variant="ghost" type="button" onClick={() => setEditing(null)}>Cancel</Btn>
-              <Btn type="submit" disabled={saving}>Save Changes</Btn>
-            </div>
-          </form>
-        </Modal>
-      )}
+            ))}
+          </tbody>
+        </table>
+        {!filtered.length && <Empty title="No expenses" hint="Nothing to show" />}
+      </div></Card>
     </div>
   );
 }
 
-// ==========================================
-// 7. SETTINGS VIEW
-// ==========================================
-export function SettingsView({ user }: { user?: User }) {
-  const [settings, setSettings] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [threshold, setThreshold] = useState("10000");
-  const [saving, setSaving] = useState(false);
-
-  const loadData = useCallback(async () => {
+// ---------- VEHICLE EXPENSES ----------
+export function VehicleExpenses(props: any = {}) {
+  const onChanged = props?.onChanged;
+  const [rows, setRows] = useState<any[]>([]);
+  const load = async () => {
     try {
-      setLoading(true);
-      const res = await apiGet("settings");
-      const list = res.data || [];
-      setSettings(list);
-      const thresh = list.find((s: any) => s.key === "major_expense_threshold");
-      if (thresh) setThreshold(thresh.value);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      setSaving(true);
-      await apiPost("settings", {
-        key: "major_expense_threshold",
-        value: threshold,
-      });
-      alert("Settings saved successfully");
-      await loadData();
-    } catch (err: any) {
-      alert(err.message || "Failed to update settings");
-    } finally {
-      setSaving(false);
-    }
+      const r: any = await get("vehicle-expenses");
+      setRows(r?.data || (Array.isArray(r) ? r : []));
+    } catch {}
   };
-
+  useEffect(() => { load(); }, []);
+  const handleDelete = async (row: any) => {
+    if (!confirm(`Delete "${row.description}" permanently?`)) return;
+    try {
+      await delRes("vehicle-expenses", String(row.id));
+      await load();
+      if (onChanged) onChanged();
+    } catch (e: any) { alert(e?.message || "Delete failed"); }
+  };
   return (
-    <div className="space-y-5">
-      <SectionTitle
-        title="System Settings"
-        sub="Financial approval thresholds and global configurations"
-      />
-
-      <Card className="max-w-xl">
-        <form onSubmit={handleSave} className="space-y-4">
-          <Field label="Major Expense Approval Threshold (KES)">
-            <input
-              className={inputCls}
-              type="number"
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
-              required
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Company expenses at or above this amount require 2-director approval before deduction.
-            </p>
-          </Field>
-
-          <Btn type="submit" disabled={saving}>
-            Save Configuration
-          </Btn>
-        </form>
-      </Card>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Vehicle Expenses</h2><Btn onClick={load}>Refresh</Btn></div>
+      <Card><div className="p-2 overflow-auto">
+        <table className="w-full text-sm">
+          <thead><tr><th className="text-left p-2">Date</th><th className="text-left p-2">Vehicle</th><th className="text-left p-2">Description</th><th className="text-left p-2">Amount</th><th className="text-left p-2">Action</th></tr></thead>
+          <tbody>
+            {rows.map((r: any) => (
+              <tr key={String(r.id)} className="border-t">
+                <td className="p-2">{String(r.expense_date || "").slice(0, 10)}</td>
+                <td className="p-2">{r.reg || r.vehicle_id}</td>
+                <td className="p-2">{r.description}</td>
+                <td className="p-2">{fmt(r.amount)}</td>
+                <td className="p-2"><Btn onClick={() => handleDelete(r)}>Delete</Btn></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <Empty title="No vehicle expenses" hint="No records found" />}
+      </div></Card>
     </div>
   );
 }
 
-// ==========================================
-// 8. AUDIT VIEW
-// ==========================================
-export function AuditView({ user }: { user?: User }) {
-  const [logs, setLogs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+// ---------- MAINTENANCE ----------
+export function MaintenanceView(props: any = {}) {
+  const onChanged = props?.onChanged;
+  const [rows, setRows] = useState<any[]>([]);
+  const load = async () => {
+    try {
+      const r: any = await get("maintenance");
+      setRows(r?.data || (Array.isArray(r) ? r : []));
+    } catch {}
+  };
+  useEffect(() => { load(); }, []);
+  const handleDelete = async (row: any) => {
+    if (!confirm("Delete maintenance record permanently?")) return;
+    try {
+      await delRes("maintenance", String(row.id));
+      await load();
+      if (onChanged) onChanged();
+    } catch (e: any) { alert(e?.message || "Delete failed"); }
+  };
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Maintenance</h2><Btn onClick={load}>Refresh</Btn></div>
+      <Card><div className="p-2 overflow-auto">
+        <table className="w-full text-sm">
+          <thead><tr><th className="text-left p-2">Date</th><th className="text-left p-2">Vehicle</th><th className="text-left p-2">Type</th><th className="text-left p-2">Cost</th><th className="text-left p-2">Action</th></tr></thead>
+          <tbody>
+            {rows.map((r: any) => (
+              <tr key={String(r.id)} className="border-t">
+                <td className="p-2">{String(r.service_date || "").slice(0, 10)}</td>
+                <td className="p-2">{r.reg || r.vehicle_id}</td>
+                <td className="p-2">{r.maintenance_type}</td>
+                <td className="p-2">{fmt(r.cost)}</td>
+                <td className="p-2"><Btn onClick={() => handleDelete(r)}>Delete</Btn></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <Empty title="No maintenance" hint="No records" />}
+      </div></Card>
+    </div>
+  );
+}
+
+// ---------- REPORTS ----------
+export function ReportsView(props: any = {}) {
+  const [type, setType] = useState("company");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [data, setData] = useState<any>(null);
+  const load = async () => {
+    try {
+      const qs = `reports&type=${encodeURIComponent(type)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+      const r = await fetch(`/api/westway?resource=${qs}`);
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j?.error || "Failed");
+      setData(j);
+    } catch (e: any) { alert(e?.message || "Report failed"); }
+  };
+  useEffect(() => { load(); }, []);
+  const hires = data?.hires || [];
+  const exps = data?.expenses || data?.vehicles || [];
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-bold">Reports</h2>
+      <Card><div className="p-3 flex gap-2 flex-wrap">
+        <Field label="Type"><select className={inputCls} value={type} onChange={(e: any) => setType(e.target.value)}><option value="company">company</option><option value="investor">investor</option><option value="vehicle">vehicle</option></select></Field>
+        <Field label="From"><input className={inputCls} type="date" value={from} onChange={(e: any) => setFrom(e.target.value)} /></Field>
+        <Field label="To"><input className={inputCls} type="date" value={to} onChange={(e: any) => setTo(e.target.value)} /></Field>
+        <div className="flex items-end"><Btn onClick={load}>Load</Btn></div>
+      </div></Card>
+      <Card><div className="p-2 text-sm">Hires: {hires.length} | Expenses/Vehicles: {exps.length}</div></Card>
+    </div>
+  );
+}
+
+// ---------- USERS ----------
+export function UsersView(props: any = {}) {
+  const propUser = props?.user;
+  const [me, setMe] = useState<any>(null);
+  const [rows, setRows] = useState<any[]>([]);
+  const [showAdd, setShowAdd] = useState(false);
+  const [editing, setEditing] = useState<any>(null);
+  const [form, setForm] = useState<any>({ name: "", email: "", username: "", phone: "", password: "", role: "operations_admin" });
+  const [editForm, setEditForm] = useState<any>({ name: "", phone: "", role: "", password: "" });
 
   useEffect(() => {
     (async () => {
       try {
-        setLoading(true);
-        const res = await apiGet("audit");
-        setLogs(res.data || []);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setLoading(false);
-      }
+        const r: any = await get("me");
+        setMe(r?.user || r || null);
+      } catch {}
     })();
   }, []);
+  const load = async () => {
+    try {
+      const r: any = await get("users");
+      setRows(r?.data || (Array.isArray(r) ? r : []));
+    } catch {}
+  };
+  useEffect(() => { load(); }, []);
+
+  const effectiveRole = propUser?.role || me?.role || me?.user?.role || "super_admin";
+  const effectiveId = propUser?.id || me?.id || me?.user?.id;
+  const isSuper = String(effectiveRole) === "super_admin";
+
+  const openEdit = (u: any) => {
+    setEditing(u);
+    setEditForm({ name: u.name || "", phone: u.phone || "", role: u.role || "", password: "" });
+  };
+  const handleCreate = async () => {
+    try {
+      if (!form.name || !form.email || !form.password) { alert("Name, email, password required"); return; }
+      await postRes("users", form);
+      setShowAdd(false);
+      setForm({ name: "", email: "", username: "", phone: "", password: "", role: "operations_admin" });
+      await load();
+    } catch (e: any) { alert(e?.message || "Create failed"); }
+  };
+  const handleUpdate = async () => {
+    try {
+      if (!editing) return;
+      const payload: any = { name: editForm.name, phone: editForm.phone, role: editForm.role };
+      if (editForm.password) payload.password = editForm.password;
+      await patchRes("users", String(editing.id), payload);
+      setEditing(null);
+      await load();
+    } catch (e: any) { alert(e?.message || "Update failed"); }
+  };
+  const handleSuspend = async (u: any) => {
+    try {
+      const next = u.status === "suspended" ? "active" : "suspended";
+      await patchRes("users", String(u.id), { status: next });
+      await load();
+    } catch (e: any) { alert(e?.message || "Failed"); }
+  };
+  const handleDelete = async (u: any) => {
+    if (String(u.id) === String(effectiveId)) { alert("Cannot delete yourself"); return; }
+    if (!confirm(`Delete ${u.name} permanently? All their financial records and vehicles will be removed permanently.`)) return;
+    try {
+      await delRes("users", String(u.id));
+      await load();
+    } catch (e: any) { alert(e?.message || "Delete failed"); }
+  };
 
   return (
     <div className="space-y-4">
-      <SectionTitle
-        title="System Audit Trail"
-        sub="Immutable chronological record of all administrative & financial transactions"
-      />
-
-      <Card>
-        <div className="overflow-x-auto scroll-thin">
-          <table className="w-full min-w-[680px] text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase text-slate-400">
-                <th className="py-2.5 px-2">Timestamp</th>
-                <th className="px-2">User / Actor</th>
-                <th className="px-2">Action</th>
-                <th className="px-2">Entity</th>
-                <th className="px-2">Details</th>
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-bold">User Management</h2>
+        {isSuper && <Btn onClick={() => setShowAdd(true)}>+ Add User</Btn>}
+      </div>
+      <Card><div className="p-2 overflow-auto">
+        <table className="w-full text-sm">
+          <thead><tr><th className="text-left p-2">Name</th><th className="text-left p-2">Email</th><th className="text-left p-2">Phone</th><th className="text-left p-2">Role</th><th className="text-left p-2">Status</th><th className="text-left p-2">Action</th></tr></thead>
+          <tbody>
+            {rows.map((u: any) => (
+              <tr key={String(u.id)} className="border-t">
+                <td className="p-2">{u.name}</td>
+                <td className="p-2">{u.email}</td>
+                <td className="p-2">{u.phone || ""}</td>
+                <td className="p-2"><Badge tone={toneFor(u.role)}>{String(u.role)}</Badge></td>
+                <td className="p-2"><Badge tone={u.status === "suspended" ? "red" : "green"}>{String(u.status || "active")}</Badge></td>
+                <td className="p-2 flex gap-2">
+                  {isSuper && <Btn onClick={() => openEdit(u)}>Edit</Btn>}
+                  {isSuper && <Btn onClick={() => handleSuspend(u)}>{u.status === "suspended" ? "Activate" : "Suspend"}</Btn>}
+                  {isSuper && String(u.id) !== String(effectiveId) && <Btn onClick={() => handleDelete(u)}>Delete</Btn>}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 font-mono text-xs">
-              {logs.map((l) => (
-                <tr key={l.id} className="hover:bg-slate-50/60 transition">
-                  <td className="py-2.5 px-2 text-slate-500">{new Date(l.created_at).toLocaleString()}</td>
-                  <td className="px-2 font-semibold text-slate-800">{l.actor_name} ({l.actor_role})</td>
-                  <td className="px-2">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
-                      {l.action}
-                    </span>
-                  </td>
-                  <td className="px-2 text-slate-600">{l.entity}</td>
-                  <td className="px-2 text-slate-500 truncate max-w-xs">{JSON.stringify(l.details)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {logs.length === 0 && !loading && (
-          <Empty title="No audit logs recorded" hint="All actions taken across the system will be logged automatically" />
-        )}
-      </Card>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <Empty title="No users" hint="Add a user" />}
+      </div></Card>
+      {showAdd && (
+        <Modal title="+ Add User" onClose={() => setShowAdd(false)}>
+          <div className="grid gap-2">
+            <Field label="Name"><input className={inputCls} value={form.name} onChange={(e: any) => setForm({ ...form, name: e.target.value })} /></Field>
+            <Field label="Email"><input className={inputCls} value={form.email} onChange={(e: any) => setForm({ ...form, email: e.target.value })} /></Field>
+            <Field label="Phone"><input className={inputCls} value={form.phone} onChange={(e: any) => setForm({ ...form, phone: e.target.value })} /></Field>
+            <Field label="Password"><input className={inputCls} type="password" value={form.password} onChange={(e: any) => setForm({ ...form, password: e.target.value })} /></Field>
+            <Field label="Role"><select className={inputCls} value={form.role} onChange={(e: any) => setForm({ ...form, role: e.target.value })}><option value="operations_admin">operations_admin</option><option value="director">director</option><option value="super_admin">super_admin</option><option value="investor">investor</option></select></Field>
+            <Btn onClick={handleCreate}>Create</Btn>
+          </div>
+        </Modal>
+      )}
+      {editing && (
+        <Modal title="Edit User" onClose={() => setEditing(null)}>
+          <div className="grid gap-2">
+            <Field label="Name"><input className={inputCls} value={editForm.name} onChange={(e: any) => setEditForm({ ...editForm, name: e.target.value })} /></Field>
+            <Field label="Phone"><input className={inputCls} value={editForm.phone} onChange={(e: any) => setEditForm({ ...editForm, phone: e.target.value })} /></Field>
+            <Field label="Role"><select className={inputCls} value={editForm.role} onChange={(e: any) => setEditForm({ ...editForm, role: e.target.value })}><option value="operations_admin">operations_admin</option><option value="director">director</option><option value="super_admin">super_admin</option><option value="investor">investor</option></select></Field>
+            <Field label="New Password (blank keeps old)"><input className={inputCls} type="password" value={editForm.password} onChange={(e: any) => setEditForm({ ...editForm, password: e.target.value })} /></Field>
+            <Btn onClick={handleUpdate}>Save</Btn>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
 
-// Aliases for dashboard compatibility
-export const CompanyExpenses = CompanyExpensesView;
-export const ExpensesView = CompanyExpensesView;
-export const VehicleExpenses = VehicleExpensesView;
-export const ReportsView = FinancialReportsView;
-export const InvestorPayoutsView = InvestorAccounts;
-export function CompanyFinances({ overview }: any) {
-  const metrics = overview?.metrics || {};
+// ---------- SETTINGS ----------
+export function SettingsView(props: any = {}) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [k, setK] = useState("major_expense_threshold");
+  const [v, setV] = useState("10000");
+  const load = async () => {
+    try {
+      const r: any = await get("settings");
+      setRows(r?.data || (Array.isArray(r) ? r : []));
+    } catch {}
+  };
+  useEffect(() => { load(); }, []);
+  const save = async () => {
+    try {
+      await postRes("settings", { key: k, value: v });
+      await load();
+    } catch (e: any) { alert(e?.message || "Failed"); }
+  };
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-800">Company Finances</h2>
-        <p className="text-sm text-slate-500">Overview of fleet earnings and commissions</p>
-      </div>
+    <div className="space-y-4">
+      <h2 className="text-lg font-bold">Settings</h2>
+      <Card><div className="p-3 flex gap-2">
+        <Field label="Key"><input className={inputCls} value={k} onChange={(e: any) => setK(e.target.value)} /></Field>
+        <Field label="Value"><input className={inputCls} value={v} onChange={(e: any) => setV(e.target.value)} /></Field>
+        <div className="flex items-end"><Btn onClick={save}>Save</Btn></div>
+      </div></Card>
+      <Card><div className="p-2">{rows.map((r: any) => (<div key={String(r.key)} className="text-sm border-t p-2">{String(r.key)} = {String(r.value)}</div>))}</div></Card>
+    </div>
+  );
+}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-sm">
-          <p className="text-sm text-slate-500 font-medium">Total Revenue</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">
-            KES {Number(metrics.totalRevenue || 0).toLocaleString()}
-          </p>
-        </div>
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-sm">
-          <p className="text-sm text-slate-500 font-medium">Westway Commission</p>
-          <p className="text-2xl font-bold text-emerald-600 mt-1">
-            KES {Number(metrics.totalCommission || 0).toLocaleString()}
-          </p>
-        </div>
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-sm">
-          <p className="text-sm text-slate-500 font-medium">Net Profit</p>
-          <p className="text-2xl font-bold text-blue-600 mt-1">
-            KES {Number(metrics.netProfit || 0).toLocaleString()}
-          </p>
-        </div>
-      </div>
+// ---------- AUDIT ----------
+export function AuditView(props: any = {}) {
+  const [rows, setRows] = useState<any[]>([]);
+  const load = async () => {
+    try {
+      const r: any = await get("audit");
+      setRows(r?.data || (Array.isArray(r) ? r : []));
+    } catch {}
+  };
+  useEffect(() => { load(); }, []);
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Audit Logs</h2><Btn onClick={load}>Refresh</Btn></div>
+      <Card><div className="p-2 overflow-auto">
+        <table className="w-full text-sm">
+          <thead><tr><th className="text-left p-2">Time</th><th className="text-left p-2">Actor</th><th className="text-left p-2">Action</th><th className="text-left p-2">Entity</th></tr></thead>
+          <tbody>
+            {rows.slice(0, 300).map((r: any, i: number) => (
+              <tr key={String(r.id || i)} className="border-t">
+                <td className="p-2">{String(r.created_at || "").slice(0, 19)}</td>
+                <td className="p-2">{r.actor_name}</td>
+                <td className="p-2">{r.action}</td>
+                <td className="p-2">{r.entity}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <Empty title="No logs" hint="No audit records" />}
+      </div></Card>
     </div>
   );
 }
