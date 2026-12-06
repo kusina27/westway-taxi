@@ -7,6 +7,37 @@ import { kes, fmtDate, fmtDateInput } from "@/lib/format";
 
 type User = { id: string; name: string; email: string; role: string; investorId?: string | null };
 
+/* ---------------- 24HR HELPERS ---------------- */
+function normTime(t: any, fallback = "06:00"): string {
+  if (!t) return fallback;
+  const s = String(t);
+  const m = s.match(/(\d{1,2}):(\d{2})/);
+  if (m) {
+    const h = Math.min(23, Math.max(0, parseInt(m[1], 10)));
+    return `${String(h).padStart(2, "0")}:${m[2]}`;
+  }
+  return fallback;
+}
+
+export function calcDays24h(hire_date: string, hire_time: string, return_date: string, return_time: string): number {
+  try {
+    if (!hire_date) return 1;
+    const hd = String(hire_date).slice(0, 10);
+    const rd = String(return_date || hire_date).slice(0, 10);
+    const ht = normTime(hire_time || "06:00", "06:00");
+    const rt = normTime(return_time || hire_time || "06:00", "06:00");
+    const start = new Date(`${hd}T${ht}:00`);
+    const end = new Date(`${rd}T${rt}:00`);
+    const diff = end.getTime() - start.getTime();
+    if (isNaN(diff)) return 1;
+    if (diff <= 0) return 1;
+    const hours = diff / 3600000;
+    return Math.max(1, Math.ceil(hours / 24 - 0.00001));
+  } catch {
+    return 1;
+  }
+}
+
 /* ---------------- DASHBOARD OVERVIEW ---------------- */
 export function DashboardHome({ user, overview, refresh }: { user: User; overview: any; refresh: () => void }) {
   if (!overview) return <Empty title="Loading dashboard…" />;
@@ -15,9 +46,7 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
   const fleet = overview.fleet || {};
   const isInvestor = user.role === "investor";
   const HERO = "https://images.pexels.com/photos/31574911/pexels-photo-31574911.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=627&w=1200";
-
   const firstName = user?.name ? user.name.split(" ")[0] : "Admin";
-
   return (
     <div className="space-y-5">
       <div className="west-gradient relative overflow-hidden rounded-2xl p-6 text-white card-shadow-lg md:p-8">
@@ -44,7 +73,6 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
           ))}
         </div>
       </div>
-
       {!isInvestor ? (
         <>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -72,7 +100,6 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
           <StatCard label="Paid out" value={kes(Number(inv.payouts || 0))} sub="Lifetime payouts" icon="✔" tone="green" />
         </div>
       )}
-
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <div className="mb-3 flex items-center justify-between">
@@ -128,7 +155,6 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
           </Card>
         </div>
       </div>
-
       {!isInvestor && (
         <Card>
           <div className="mb-3 flex items-center justify-between">
@@ -155,6 +181,7 @@ export function DashboardHome({ user, overview, refresh }: { user: User; overvie
     </div>
   );
 }
+export const Home = DashboardHome;
 
 /* ---------------- VEHICLES ---------------- */
 export function VehiclesView({ user, onChanged }: { user: User; onChanged: () => void }) {
@@ -164,27 +191,23 @@ export function VehiclesView({ user, onChanged }: { user: User; onChanged: () =>
   const [modal, setModal] = useState<null | { mode: "add" | "edit"; row?: any }>(null);
   const [msg, setMsg] = useState("");
   const canEdit = ["super_admin", "director", "operations_admin"].includes(user.role);
-
   const load = async () => {
     try {
       const j = await apiGet("vehicles", showArchived ? { status: "archived" } : {});
       setRows(j.data || []);
       if (!["investor"].includes(user.role)) {
-        const iv = await apiGet("investors"); 
+        const iv = await apiGet("investors");
         setInvestors(iv.data || []);
       }
     } catch {}
   };
-
   useEffect(() => { load(); }, [showArchived]);
-
   const CAR = "https://images.pexels.com/photos/36989263/pexels-photo-36989263.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=627&w=1200";
-
   return (
     <div>
-      <SectionTitle 
-        title={showArchived ? "Archived vehicles" : "Vehicle management"} 
-        sub="Registration, pricing, status, insurance & inspection tracking" 
+      <SectionTitle
+        title={showArchived ? "Archived vehicles" : "Vehicle management"}
+        sub="Registration, pricing, status, insurance & inspection tracking"
         right={
           <>
             {canEdit && (
@@ -194,10 +217,9 @@ export function VehiclesView({ user, onChanged }: { user: User; onChanged: () =>
               </>
             )}
           </>
-        } 
+        }
       />
       {msg && <p className="mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-200">{msg}</p>}
-      
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((v) => (
           <Card key={v.id} className="overflow-hidden !p-0">
@@ -231,7 +253,6 @@ export function VehiclesView({ user, onChanged }: { user: User; onChanged: () =>
         ))}
       </div>
       {rows.length === 0 && <Empty title="No vehicles found" hint="Register your first vehicle to start earning." />}
-
       {modal && <VehicleForm investors={investors} initial={modal.row} onClose={() => setModal(null)} onSaved={() => { setModal(null); setMsg("Vehicle saved successfully."); load(); onChanged(); }} />}
     </div>
   );
@@ -255,9 +276,8 @@ function VehicleForm({ investors, initial, onClose, onSaved }: { investors: any[
   }));
   const [err, setErr] = useState("");
   const set = (k: string, v: any) => setF((s) => ({ ...s, [k]: v }));
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault(); 
+  const save = async (e: any) => {
+    e.preventDefault();
     setErr("");
     const payload = {
       ...f,
@@ -273,7 +293,6 @@ function VehicleForm({ investors, initial, onClose, onSaved }: { investors: any[
       onSaved();
     } catch (e: any) { setErr(e.message); }
   };
-
   return (
     <Modal title={initial ? `Edit ${initial.registration_number}` : "Register new vehicle"} onClose={onClose}>
       <form onSubmit={save} className="grid grid-cols-2 gap-3">
@@ -307,21 +326,18 @@ export function PerformanceView({ user }: { user: User }) {
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [sel, setSel] = useState("");
   const [detail, setDetail] = useState<any>(null);
-
-  useEffect(() => { 
-    apiGet("vehicles").then((j) => { 
+  useEffect(() => {
+    apiGet("vehicles").then((j) => {
       const list = j.data || [];
-      setVehicles(list); 
-      if (list.length && !sel) setSel(list[0].id); 
-    }).catch(() => {}); 
+      setVehicles(list);
+      if (list.length && !sel) setSel(list[0].id);
+    }).catch(() => {});
   }, []);
-
-  useEffect(() => { 
+  useEffect(() => {
     if (sel) {
-      apiGet("vehicle-detail", { id: sel }).then(setDetail).catch(() => {}); 
+      apiGet("vehicle-detail", { id: sel }).then(setDetail).catch(() => {});
     }
   }, [sel]);
-
   const v = detail?.vehicle;
   const hires = detail?.hires || [];
   const confirmed = hires.filter((h: any) => h.status === "confirmed");
@@ -331,19 +347,18 @@ export function PerformanceView({ user }: { user: User }) {
   const earnings = confirmed.reduce((a: number, h: any) => a + Number(h.investor_earnings || 0), 0);
   const expenses = (detail?.expenses || []).filter((e: any) => e.status === "confirmed").reduce((a: number, e: any) => a + Number(e.amount || 0), 0);
   const util = Math.min(100, Math.round((totalDays / 60) * 100));
-
   return (
     <div className="space-y-4">
-      <SectionTitle 
-        title="Vehicle performance analytics" 
-        sub="Utilisation, revenue splits, expenditure and monthly trends" 
+      <SectionTitle
+        title="Vehicle performance analytics"
+        sub="Utilisation, revenue splits, expenditure and monthly trends"
         right={
           vehicles.length > 0 && (
             <select value={sel} onChange={(e) => setSel(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold">
               {vehicles.map((x) => <option key={x.id} value={x.id}>{x.registration_number} — {x.make} {x.model}</option>)}
             </select>
           )
-        } 
+        }
       />
       {!v ? <Empty title="No vehicle data available" hint="Add a vehicle to view detailed performance analytics." /> : (
         <>
@@ -369,9 +384,7 @@ export function PerformanceView({ user }: { user: User }) {
                         <div className="font-semibold text-slate-800">
                           {fmtDate(h.hire_date)}{h.return_date && h.return_date !== h.hire_date ? ` – ${fmtDate(h.return_date)}` : ""}
                         </div>
-                        <div className="text-xs text-slate-400">
-                          {h.days || 1} {(h.days || 1) > 1 ? "days" : "day"}
-                        </div>
+                        <div className="text-xs text-slate-400">{h.days || 1} {(h.days || 1) > 1 ? "days" : "day"}</div>
                       </td>
                       <td><Money n={Number(h.daily_hire_amount || 0)} /></td>
                       <td>{kes(Number(h.company_commission || 0))}</td>
@@ -399,28 +412,23 @@ export function InvestorsView({ user, onChanged }: { user: User; onChanged: () =
   const [modal, setModal] = useState(false);
   const [msg, setMsg] = useState("");
   const canAdd = ["super_admin", "director"].includes(user.role);
-
-  const load = async () => { 
+  const load = async () => {
     try {
-      const j = await apiGet("investors"); 
-      setRows(j.data || []); 
+      const j = await apiGet("investors");
+      setRows(j.data || []);
     } catch {}
   };
-
   useEffect(() => { load(); }, []);
-
-  const open = async (id: string) => { 
+  const open = async (id: string) => {
     try {
-      const j = await apiGet("investor-detail", { id }); 
-      setDetail(j); 
+      const j = await apiGet("investor-detail", { id });
+      setDetail(j);
     } catch (e: any) { alert(e.message); }
   };
-
   return (
     <div>
       <SectionTitle title="Investors" sub="Balances, payment preferences and account statements" right={<>{canAdd && <Btn onClick={() => setModal(true)}>+ Add investor</Btn>}</>} />
       {msg && <p className="mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-200">{msg}</p>}
-      
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((r) => {
           const bal = Number(r.balance || 0);
@@ -462,16 +470,15 @@ function InvestorForm({ onClose, onSaved }: { onClose: () => void; onSaved: (m: 
   const [f, setF] = useState({ name: "", email: "", phone: "", national_id: "", payment_preference: "daily", bank_details: "", mpesa_number: "" });
   const [err, setErr] = useState("");
   const set = (k: string, v: string) => setF((s) => ({ ...s, [k]: v }));
-
   return (
     <Modal title="Add investor" onClose={onClose}>
-      <form onSubmit={async (e) => { 
-        e.preventDefault(); 
-        setErr(""); 
-        try { 
-          const j = await apiPost("investors", f); 
-          onSaved(`Investor created. Login: ${f.email} / ${j.tempPassword || "Westway123"}`); 
-        } catch (e: any) { setErr(e.message); } 
+      <form onSubmit={async (e) => {
+        e.preventDefault();
+        setErr("");
+        try {
+          const j = await apiPost("investors", f);
+          onSaved(`Investor created. Login: ${f.email} / ${j.tempPassword || "Westway123"}`);
+        } catch (e: any) { setErr(e.message); }
       }} className="grid grid-cols-2 gap-3">
         <Field label="Full name"><input required className={inputCls} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <Field label="Email (login)"><input required type="email" className={inputCls} value={f.email} onChange={(e) => set("email", e.target.value)} /></Field>
@@ -492,16 +499,15 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
   const s = detail?.sums || {};
   const balance = Number(s.earnings || 0) - Number(s.expenses || 0) - Number(s.payouts || 0);
   const rows = [
-    ...(detail?.hires || []).filter((h: any) => h.status === "confirmed").map((h: any) => ({ 
-      date: h.hire_date, 
-      desc: `Hire ${h.reg} (${h.days || 1} ${(h.days || 1) > 1 ? "days" : "day"}${h.payment_reference ? " • " + h.payment_reference : ""})`, 
-      credit: Number(h.investor_earnings || 0), 
-      debit: 0 
+    ...(detail?.hires || []).filter((h: any) => h.status === "confirmed").map((h: any) => ({
+      date: h.hire_date,
+      desc: `Hire ${h.reg} (${h.days || 1} ${(h.days || 1) > 1 ? "days" : "day"}${h.payment_reference ? " • " + h.payment_reference : ""})`,
+      credit: Number(h.investor_earnings || 0),
+      debit: 0
     })),
     ...(detail?.expenses || []).filter((e: any) => e.status === "confirmed").map((e: any) => ({ date: e.expense_date, desc: `Expense: ${e.description}`, credit: 0, debit: Number(e.amount || 0) })),
     ...(detail?.payouts || []).filter((p: any) => p.status === "confirmed").map((p: any) => ({ date: p.payout_date, desc: `Payout ${p.reference || ""}`, credit: 0, debit: Number(p.amount || 0) })),
   ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-
   const doPrint = () => {
     const html = `
       <div style="font-family: sans-serif; padding: 24px;">
@@ -520,7 +526,6 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
     `;
     printSection(`Investor Statement - ${inv.name}`, html);
   };
-
   return (
     <Modal wide title={`Account statement — ${inv.name || "Investor"}`} onClose={onClose}>
       <div className="no-print mb-3 flex flex-wrap gap-2">
@@ -537,8 +542,7 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
         <table className="w-full min-w-[560px] text-sm">
           <thead className="sticky top-0 bg-white"><tr className="text-left text-[11px] uppercase text-slate-400"><th className="py-2">Date</th><th>Description</th><th>Credit</th><th>Debit</th></tr></thead>
           <tbody>
-           
-  {rows.map((r, i) => (
+            {rows.map((r, i) => (
               <tr key={i} className="border-t border-slate-100">
                 <td className="py-2">{fmtDate(r.date)}</td>
                 <td>{r.desc}</td>
@@ -556,7 +560,7 @@ export function InvestorStatement({ detail, onClose }: { detail: any; onClose: (
   );
 }
 
-/* ---------------- DAILY HIRES ---------------- */
+/* ---------------- DAILY HIRES - 24HR ---------------- */
 export function HiresView({ user, onChanged }: { user: User; onChanged: () => void }) {
   const [rows, setRows] = useState<any[]>([]);
   const [vehicles, setVehicles] = useState<any[]>([]);
@@ -565,51 +569,45 @@ export function HiresView({ user, onChanged }: { user: User; onChanged: () => vo
   const [modal, setModal] = useState(false);
   const [msg, setMsg] = useState("");
   const canEdit = ["super_admin", "director", "operations_admin"].includes(user.role);
-
   const load = async () => {
     try {
       const j = await apiGet("hires", { from, to });
       setRows(j.data || []);
-      const v = await apiGet("vehicles"); 
+      const v = await apiGet("vehicles");
       setVehicles((v.data || []).filter((x: any) => x.status !== "archived"));
     } catch {}
   };
-
   useEffect(() => { load(); }, [from, to]);
-
   const totals = useMemo(() => ({
     revenue: rows.filter((r) => r.status === "confirmed").reduce((a, r) => a + Number(r.daily_hire_amount || 0), 0),
     commission: rows.filter((r) => r.status === "confirmed").reduce((a, r) => a + Number(r.company_commission || 0), 0),
     earnings: rows.filter((r) => r.status === "confirmed").reduce((a, r) => a + Number(r.investor_earnings || 0), 0),
   }), [rows]);
-
   return (
     <div>
-      <SectionTitle 
-        title="Daily hires & revenue" 
-        sub="KES 1,000 company commission auto-split on every confirmed hire" 
+      <SectionTitle
+        title="Daily hires & revenue"
+        sub="24HR billing: 6am-6am = 1 day • KES 1,000/day company commission"
         right={
           <>
             <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             {canEdit && <Btn onClick={() => setModal(true)}>+ Record hire</Btn>}
           </>
-        } 
+        }
       />
       {msg && <p className="mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-200">{msg}</p>}
-      
       <div className="mb-4 grid grid-cols-3 gap-3">
         <Card className="!p-4"><p className="text-xs uppercase text-slate-400">Revenue</p><Money n={totals.revenue} className="text-lg text-[#0a1f44]" /></Card>
-        <Card className="!p-4"><p className="text-xs uppercase text-slate-400">Company (KES 1k × hires)</p><Money n={totals.commission} className="text-lg text-blue-700" /></Card>
+        <Card className="!p-4"><p className="text-xs uppercase text-slate-400">Company (KES 1k x days)</p><Money n={totals.commission} className="text-lg text-blue-700" /></Card>
         <Card className="!p-4"><p className="text-xs uppercase text-slate-400">Investors</p><Money n={totals.earnings} className="text-lg text-emerald-700" /></Card>
       </div>
-
       <Card className="!p-0 overflow-hidden">
         <div className="overflow-x-auto scroll-thin">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="w-full min-w-[820px] text-sm">
             <thead>
               <tr className="bg-[#0a1f44] text-left text-[11px] uppercase tracking-wide text-white">
-                <th className="px-4 py-3">Date / Duration</th>
+                <th className="px-4 py-3">Date / Time / Duration</th>
                 <th>Vehicle</th>
                 <th>Amount</th>
                 <th>Company</th>
@@ -626,8 +624,11 @@ export function HiresView({ user, onChanged }: { user: User; onChanged: () => vo
                     <div className="font-bold text-[#0a1f44]">
                       {fmtDate(h.hire_date)}{h.return_date && h.return_date !== h.hire_date ? ` – ${fmtDate(h.return_date)}` : ""}
                     </div>
-                    <div className="text-xs font-semibold text-blue-600">
-                      {h.days || 1} {(h.days || 1) > 1 ? "days" : "day"}
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {(h.hire_time || "06:00").toString().slice(0, 5)} → {(h.return_time || h.hire_time || "06:00").toString().slice(0, 5)}
+                    </div>
+                    <div className="text-xs font-bold text-blue-600">
+                      {h.days || 1} {(h.days || 1) > 1 ? "days" : "day"} • 24hr
                     </div>
                   </td>
                   <td className="font-bold text-[#0a1f44]">{h.reg}<span className="block text-xs font-normal text-slate-500">{h.investor_name}</span></td>
@@ -660,55 +661,48 @@ export function HiresView({ user, onChanged }: { user: User; onChanged: () => vo
 function HireForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: () => void; onSaved: (m: string) => void }) {
   const [vehicleId, setVehicleId] = useState(vehicles[0]?.id || "");
   const veh = vehicles.find((v) => v.id === vehicleId);
-  const [f, setF] = useState({ 
-    hire_date: fmtDateInput(new Date()), 
+  const [f, setF] = useState({
+    hire_date: fmtDateInput(new Date()),
+    hire_time: "06:00",
     return_date: fmtDateInput(new Date()),
-    daily_rate: veh?.daily_hire_price || 3500, 
-    payment_method: "M-Pesa", 
-    payment_reference: "", 
-    status: "confirmed", 
-    allow_duplicate: false 
+    return_time: "06:00",
+    daily_rate: veh?.daily_hire_price || 3500,
+    payment_method: "M-Pesa",
+    payment_reference: "",
+    status: "confirmed",
+    allow_duplicate: false
   });
-
   useEffect(() => {
     if (!vehicleId && vehicles.length > 0) {
       setVehicleId(vehicles[0].id);
     }
   }, [vehicles]);
-
-  useEffect(() => { 
-    if (veh) setF((s) => ({ ...s, daily_rate: veh.daily_hire_price })); 
+  useEffect(() => {
+    if (veh) setF((s) => ({ ...s, daily_rate: veh.daily_hire_price }));
   }, [vehicleId, veh]);
-
   const set = (k: string, v: any) => setF((s) => ({ ...s, [k]: v }));
   const [err, setErr] = useState("");
-
-  // Calculate days count automatically
-  const days = useMemo(() => {
-    if (!f.hire_date || !f.return_date) return 1;
-    const s = new Date(f.hire_date);
-    const e = new Date(f.return_date);
-    const diff = Math.ceil((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24));
-    return Math.max(1, isNaN(diff) ? 1 : diff);
-  }, [f.hire_date, f.return_date]);
-
+  const days = useMemo(() => calcDays24h(f.hire_date, f.hire_time, f.return_date, f.return_time), [f.hire_date, f.hire_time, f.return_date, f.return_time]);
   const dailyRate = Number(f.daily_rate || 0);
   const hireTotal = dailyRate * days;
   const commission = 1000 * days;
   const earnings = Math.max(0, hireTotal - commission);
-
   return (
-    <Modal title="Record daily hire" onClose={onClose}>
-      <form onSubmit={async (e) => { 
-        e.preventDefault(); 
-        setErr(""); 
+    <Modal title="Record daily hire - 24hr basis" onClose={onClose}>
+      <form onSubmit={async (e) => {
+        e.preventDefault();
+        setErr("");
         if (!vehicleId) { setErr("Please select a vehicle first."); return; }
-        if (f.return_date < f.hire_date) { setErr("Return date cannot be earlier than hire date."); return; }
-        try { 
-          await apiPost("hires", { 
-            vehicle_id: vehicleId, 
+        const sDT = new Date(`${f.hire_date}T${normTime(f.hire_time)}:00`);
+        const eDT = new Date(`${f.return_date}T${normTime(f.return_time)}:00`);
+        if (eDT < sDT) { setErr("Return date/time must be after pickup date/time."); return; }
+        try {
+          await apiPost("hires", {
+            vehicle_id: vehicleId,
             hire_date: f.hire_date,
+            hire_time: normTime(f.hire_time),
             return_date: f.return_date,
+            return_time: normTime(f.return_time),
             days,
             daily_hire_amount: hireTotal,
             company_commission: commission,
@@ -717,9 +711,9 @@ function HireForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: ()
             payment_reference: f.payment_reference,
             status: f.status,
             allow_duplicate: f.allow_duplicate
-          }); 
-          onSaved(`Hire recorded (${days} ${days > 1 ? "days" : "day"}): ${kes(hireTotal)} split as ${kes(commission)} company + ${kes(earnings)} investor.`); 
-        } catch (e: any) { setErr(e.message); } 
+          });
+          onSaved(`Hire recorded (${days} ${days > 1 ? "days" : "day"} 24hr): ${kes(hireTotal)} = ${kes(commission)} company + ${kes(earnings)} investor.`);
+        } catch (e: any) { setErr(e.message); }
       }} className="grid grid-cols-2 gap-3">
         <div className="col-span-2">
           <Field label="Vehicle">
@@ -728,54 +722,50 @@ function HireForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: ()
             </select>
           </Field>
         </div>
-
-        <Field label="Date of hire (Start)">
-          <input 
-            type="date" 
-            required 
-            className={inputCls} 
-            value={f.hire_date} 
+        <Field label="Pickup date">
+          <input
+            type="date"
+            required
+            className={inputCls}
+            value={f.hire_date}
             onChange={(e) => {
               const val = e.target.value;
               setF((s) => ({ ...s, hire_date: val, return_date: s.return_date < val ? val : s.return_date }));
-            }} 
+            }}
           />
         </Field>
-
+        <Field label="Pickup time (24hr)">
+          <input type="time" required className={inputCls} value={f.hire_time} onChange={(e) => set("hire_time", e.target.value)} />
+        </Field>
         <Field label="Return date">
-          <input 
-            type="date" 
-            required 
-            min={f.hire_date}
-            className={inputCls} 
-            value={f.return_date} 
-            onChange={(e) => set("return_date", e.target.value)} 
-          />
+          <input type="date" required min={f.hire_date} className={inputCls} value={f.return_date} onChange={(e) => set("return_date", e.target.value)} />
         </Field>
-
-        <div className="col-span-2 flex items-center justify-between rounded-xl bg-blue-50/70 border border-blue-200 px-3.5 py-2 text-xs font-bold text-slate-700">
-          <span>Duration: <strong className="text-blue-700">{days} {days > 1 ? "Days" : "Day"}</strong></span>
+        <Field label="Return time (24hr)">
+          <input type="time" required className={inputCls} value={f.return_time} onChange={(e) => set("return_time", e.target.value)} />
+        </Field>
+        <div className="col-span-2 flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-bold text-slate-700">
+          <span>Duration: <strong className="text-blue-700">{days} {days > 1 ? "Days" : "Day"}</strong> • 24hr basis</span>
           <span>Daily Rate: <strong className="text-slate-900">{kes(dailyRate)} / day</strong></span>
         </div>
-
+        <div className="col-span-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-500 ring-1 ring-slate-200">
+          6am today → 6am tomorrow = 1 day • 6am today → 6pm tomorrow = 2 days. Same vehicle can be hired again same day after return (e.g. return 06:00, next hire 09:00).
+        </div>
         <div className="col-span-2">
           <Field label="Daily hire rate (KES)">
             <input type="number" min={1001} className={inputCls} value={f.daily_rate} onChange={(e) => set("daily_rate", e.target.value)} />
           </Field>
         </div>
-
         <div className="col-span-2 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl bg-blue-50 p-3"><p className="text-xs text-slate-500">Hire total ({days}d)</p><p className="font-extrabold">{kes(hireTotal)}</p></div>
           <div className="rounded-xl bg-[#0a1f44] p-3 text-white"><p className="text-xs text-blue-200">WESTWAY commission</p><p className="font-extrabold">{kes(commission)}</p></div>
           <div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-slate-500">Investor earnings</p><p className="font-extrabold text-emerald-700">{kes(earnings)}</p></div>
         </div>
-
         <Field label="Payment method"><select className={inputCls} value={f.payment_method} onChange={(e) => set("payment_method", e.target.value)}><option>M-Pesa</option><option>Cash</option><option>Bank Transfer</option></select></Field>
         <Field label="Payment reference"><input className={inputCls} value={f.payment_reference} onChange={(e) => set("payment_reference", e.target.value)} placeholder="Auto if blank" /></Field>
         <Field label="Hire status"><select className={inputCls} value={f.status} onChange={(e) => set("status", e.target.value)}><option value="confirmed">Confirmed (counts as revenue)</option><option value="unpaid">Unpaid (not revenue)</option><option value="cancelled">Cancelled</option></select></Field>
         <div className="col-span-2">
           <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-            <input type="checkbox" checked={f.allow_duplicate} onChange={(e) => set("allow_duplicate", e.target.checked)} /> 
+            <input type="checkbox" checked={f.allow_duplicate} onChange={(e) => set("allow_duplicate", e.target.checked)} />
             Allow additional hire (same vehicle & date)
           </label>
         </div>
@@ -793,26 +783,22 @@ export function BookingsView({ user, onChanged }: { user: User; onChanged: () =>
   const [modal, setModal] = useState(false);
   const [msg, setMsg] = useState("");
   const canEdit = ["super_admin", "director", "operations_admin"].includes(user.role);
-
-  const load = async () => { 
+  const load = async () => {
     try {
-      const j = await apiGet("bookings"); 
-      setRows(j.data || []); 
-      const v = await apiGet("vehicles"); 
-      setVehicles((v.data || []).filter((x: any) => x.status !== "archived")); 
+      const j = await apiGet("bookings");
+      setRows(j.data || []);
+      const v = await apiGet("vehicles");
+      setVehicles((v.data || []).filter((x: any) => x.status !== "archived"));
     } catch {}
   };
-
   useEffect(() => { load(); }, []);
-
-  const setStatus = async (id: string, patch: any) => { 
+  const setStatus = async (id: string, patch: any) => {
     try {
-      await apiPatch("bookings", id, patch); 
-      load(); 
-      onChanged(); 
+      await apiPatch("bookings", id, patch);
+      load();
+      onChanged();
     } catch (e: any) { alert(e.message); }
   };
-
   return (
     <div>
       <SectionTitle title="Bookings & daily operations" sub="Fleet calendar, overlapping-booking protection and payment tracking" right={<>{canEdit && <Btn onClick={() => setModal(true)}>+ New booking</Btn>}</>} />
@@ -863,39 +849,37 @@ export function BookingsView({ user, onChanged }: { user: User; onChanged: () =>
 }
 
 function BookingForm({ vehicles, onClose, onSaved }: { vehicles: any[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ 
-    vehicle_id: vehicles[0]?.id || "", 
-    customer_name: "", 
-    customer_phone: "", 
-    customer_id_number: "", 
-    booking_date: fmtDateInput(new Date()), 
-    hire_start_date: fmtDateInput(new Date()), 
-    expected_return_date: fmtDateInput(new Date(Date.now() + 3 * 864e5)), 
-    hire_amount: 10500, 
-    payment_status: "unpaid", 
-    booking_status: "confirmed", 
-    payment_method: "M-Pesa", 
-    notes: "" 
+  const [f, setF] = useState({
+    vehicle_id: vehicles[0]?.id || "",
+    customer_name: "",
+    customer_phone: "",
+    customer_id_number: "",
+    booking_date: fmtDateInput(new Date()),
+    hire_start_date: fmtDateInput(new Date()),
+    expected_return_date: fmtDateInput(new Date(Date.now() + 3 * 864e5)),
+    hire_amount: 10500,
+    payment_status: "unpaid",
+    booking_status: "confirmed",
+    payment_method: "M-Pesa",
+    notes: ""
   });
   const [err, setErr] = useState("");
   const set = (k: string, v: any) => setF((s) => ({ ...s, [k]: v }));
-
   useEffect(() => {
     if (!f.vehicle_id && vehicles.length > 0) {
       set("vehicle_id", vehicles[0].id);
     }
   }, [vehicles]);
-
   return (
     <Modal title="New booking" onClose={onClose}>
-      <form onSubmit={async (e) => { 
-        e.preventDefault(); 
-        setErr(""); 
+      <form onSubmit={async (e) => {
+        e.preventDefault();
+        setErr("");
         if (!f.vehicle_id) { setErr("Please select a vehicle first."); return; }
-        try { 
-          await apiPost("bookings", { ...f, hire_amount: Number(f.hire_amount) }); 
-          onSaved(); 
-        } catch (e: any) { setErr(e.message); } 
+        try {
+          await apiPost("bookings", { ...f, hire_amount: Number(f.hire_amount) });
+          onSaved();
+        } catch (e: any) { setErr(e.message); }
       }} className="grid grid-cols-2 gap-3">
         <div className="col-span-2">
           <Field label="Vehicle">
